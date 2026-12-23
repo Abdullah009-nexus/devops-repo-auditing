@@ -19,6 +19,7 @@ python agent.py --repo https://github.com/owner/repository --output report.json
 - [Architecture](#architecture)
 - [What it checks](#what-it-checks)
 - [Avoiding false positives](#avoiding-false-positives)
+- [Local scan and assistant skill](#local-scan-and-assistant-skill)
 - [Verification](#verification)
 - [Configuration](#configuration)
 - [Safety](#safety)
@@ -221,6 +222,33 @@ Precision matters as much as recall, so the agent is built not to over-report:
 - **Guarded paths:** test fixtures, vendored code, documentation snippets and template files are guarded for secret and config rules.
 - **Healthy-repo traps are tested:** CI service passwords (`POSTGRES_PASSWORD: postgres`), safe `${{ github.event.pull_request.number }}` expressions, public `.env.production` values, i18n strings like `"password": "Password"`, Go `build/` source folders and devcontainer paths all produce zero findings in the evaluation set.
 - **Grounding:** every located finding must quote a line the agent actually read.
+
+---
+
+## Local scan and assistant skill
+
+The local commands need **no model and no API key**, work on private code and never run it.
+
+```bash
+pipx install git+https://github.com/Abdullah009-nexus/devops-repo-auditing   # or: pip install .
+devops-audit scan .                          # current branch, including uncommitted work
+devops-audit scan . --branch some-branch     # another branch, without checking it out
+devops-audit scan . --format sarif --output audit.sarif
+devops-audit verify findings.json --path .   # check findings proposed by an assistant
+devops-audit rules                           # the rule catalog
+```
+
+A scan reads one branch at one commit. It follows `.gitignore`, except for editor task and settings files, which can run even when ignored. It does not look at git history or ignored folders such as `node_modules`. Rules that need judgement are listed in the report as **not checked**.
+
+**Use it as a skill.** Install the command above, then copy the `skills/devops-audit` folder to where your assistant looks for skills, and ask it to "audit this repo":
+
+| Assistant | Folder (in a project, or under your home directory) |
+|---|---|
+| Claude Code | `.claude/skills/` |
+| Cursor | `.cursor/skills/` |
+| Codex | `.agents/skills/` |
+
+The skill has been tried in Claude Code only; the Cursor and Codex folders come from their documentation.
 
 ---
 
