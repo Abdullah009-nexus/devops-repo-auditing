@@ -1,0 +1,538 @@
+{
+ "repos": {
+  "python-healthy": {
+   "authors": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "files": {
+    "README.md": [
+     "# Service"
+    ],
+    "CONTRIBUTING.md": [
+     "Open a pull request."
+    ],
+    ".flake8": [
+     "[flake8]",
+     "max-line-length = 100"
+    ],
+    ".gitignore": [
+     "__pycache__/",
+     "*.py[cod]",
+     ".venv/",
+     "dist/"
+    ],
+    "requirements.txt": [
+     "flask==3.0.3"
+    ],
+    "app.py": [
+     "import os",
+     "",
+     "TOKEN = os.environ[\"API_TOKEN\"]",
+     "",
+     "",
+     "def load(path):",
+     "    try:",
+     "        return open(path).read()",
+     "    except OSError:",
+     "        return None"
+    ],
+    "tests/test_app.py": [
+     "import unittest"
+    ],
+    "Dockerfile": [
+     "FROM python:3.12-slim",
+     "WORKDIR /app",
+     "COPY . ."
+    ],
+    "settings.py": [
+     "import os",
+     "DEBUG = os.environ.get('DEBUG') == '1'",
+     "DATA_DIR = '/app/data'"
+    ],
+    ".github/workflows/ci.yml": [
+     "name: ci",
+     "on:",
+     "  push:",
+     "    branches: [main]",
+     "  pull_request:",
+     "permissions:",
+     "  contents: read",
+     "jobs:",
+     "  test:",
+     "    runs-on: ubuntu-latest",
+     "    steps:",
+     "      - uses: actions/checkout@v4",
+     "      - uses: actions/setup-python@v5",
+     "      - run: pip install -r requirements.txt",
+     "      - run: flake8 .",
+     "      - run: pytest -q",
+     "      - run: echo \"PR ${{ github.event.pull_request.number }}\""
+    ]
+   }
+  },
+  "python-neglected": {
+   "authors": [
+    "a",
+    "b",
+    "c"
+   ],
+   "files": {
+    "main.py": [
+     "import requests",
+     "",
+     "",
+     "def fetch(url):",
+     "    try:",
+     "        return requests.get(url, verify=False)",
+     "    except:",
+     "        return None",
+     "",
+     "",
+     "DATA = \"/Users/morgan.dev/projects/data.csv\""
+    ],
+    "requirements.txt": [
+     "requests"
+    ],
+    "server.log": [
+     "started"
+    ],
+    "certs/server.key": [
+     "-----BEGIN PRIVATE KEY-----",
+     "MIIabc"
+    ],
+    "Dockerfile": [
+     "FROM python:latest",
+     "RUN curl -sSL https://get.tool.dev/install.sh | sh",
+     "COPY . ."
+    ]
+   }
+  },
+  "node-healthy": {
+   "authors": [
+    "a"
+   ],
+   "files": {
+    "README.rst": [
+     "Web app"
+    ],
+    ".gitignore": [
+     "node_modules/",
+     "build/"
+    ],
+    ".eslintrc.json": [
+     "{}"
+    ],
+    "package.json": [
+     "{",
+     "  \"name\": \"web\",",
+     "  \"scripts\": {\"test\": \"jest\", \"lint\": \"eslint .\"},",
+     "  \"dependencies\": {\"express\": \"^4.19.0\"}",
+     "}"
+    ],
+    "yarn.lock": [
+     "# yarn lockfile v1"
+    ],
+    "src/index.js": [
+     "module.exports = 1;"
+    ],
+    "src/index.test.js": [
+     "test('x', () => {});"
+    ],
+    ".gitlab-ci.yml": [
+     "test:",
+     "  script:",
+     "    - yarn test"
+    ]
+   }
+  },
+  "node-risky": {
+   "authors": [
+    "a",
+    "b"
+   ],
+   "files": {
+    "README.md": [
+     "# Site"
+    ],
+    ".gitignore": [
+     "dist/"
+    ],
+    "package.json": [
+     "{",
+     "  \"name\": \"site\",",
+     "  \"dependencies\": {\"express\": \"^4.19.0\"}",
+     "}"
+    ],
+    "src/index.js": [
+     "const https = require('https');",
+     "const agent = new https.Agent({ rejectUnauthorized: false });"
+    ],
+    "test/index.test.js": [
+     "test('x', () => {});"
+    ],
+    ".github/workflows/ci.yml": [
+     "name: ci",
+     "on: [push, pull_request, issues]",
+     "jobs:",
+     "  test:",
+     "    runs-on: ubuntu-latest",
+     "    steps:",
+     "      - uses: actions/checkout@v4",
+     "      - uses: acme/setup-tool@master",
+     "      - name: Tests",
+     "        run: npm test || true",
+     "      - name: Greet",
+     "        run: echo \"${{ github.event.issue.title }}\"",
+     "      - name: Audit",
+     "        if: false",
+     "        run: npm audit"
+    ]
+   }
+  }
+ },
+ "claims": [
+  {
+   "id": "d01",
+   "repo": "python-neglected",
+   "rule": "HYG-001",
+   "holds": true,
+   "why": "No README of any kind is tracked."
+  },
+  {
+   "id": "d02",
+   "repo": "python-neglected",
+   "rule": "HYG-002",
+   "holds": true,
+   "why": "Python sources and no .gitignore anywhere."
+  },
+  {
+   "id": "d03",
+   "repo": "python-neglected",
+   "rule": "TST-001",
+   "holds": true,
+   "why": "Sources exist and nothing looks like a test."
+  },
+  {
+   "id": "d04",
+   "repo": "python-neglected",
+   "rule": "CI-003",
+   "holds": true,
+   "why": "No provider is configured."
+  },
+  {
+   "id": "d05",
+   "repo": "python-neglected",
+   "rule": "COL-002",
+   "holds": true,
+   "why": "Three authors and no contribution guidance."
+  },
+  {
+   "id": "d06",
+   "repo": "node-risky",
+   "rule": "DEP-002",
+   "holds": true,
+   "why": "npm manifest with dependencies and no lockfile."
+  },
+  {
+   "id": "d07",
+   "repo": "python-neglected",
+   "rule": "QUA-001",
+   "holds": true,
+   "why": "No linter configured or run anywhere."
+  },
+  {
+   "id": "d08",
+   "repo": "node-risky",
+   "rule": "CI-004",
+   "holds": true,
+   "why": "|| true hides test failures.",
+   "file": ".github/workflows/ci.yml",
+   "at": "npm test || true"
+  },
+  {
+   "id": "d09",
+   "repo": "node-risky",
+   "rule": "CI-007",
+   "holds": true,
+   "why": "Issue title is interpolated into a shell command.",
+   "file": ".github/workflows/ci.yml",
+   "at": "github.event.issue.title"
+  },
+  {
+   "id": "d10",
+   "repo": "node-risky",
+   "rule": "CI-008",
+   "holds": true,
+   "why": "Action follows a branch.",
+   "file": ".github/workflows/ci.yml",
+   "at": "acme/setup-tool"
+  },
+  {
+   "id": "d11",
+   "repo": "python-neglected",
+   "rule": "BLD-003",
+   "holds": true,
+   "why": "Base image uses latest.",
+   "file": "Dockerfile",
+   "at": "FROM python:latest"
+  },
+  {
+   "id": "d12",
+   "repo": "python-neglected",
+   "rule": "BLD-003",
+   "holds": true,
+   "why": "Download piped to a shell.",
+   "file": "Dockerfile",
+   "at": "curl -sSL"
+  },
+  {
+   "id": "d13",
+   "repo": "python-neglected",
+   "rule": "CFG-001",
+   "holds": true,
+   "why": "Path inside one developer's home.",
+   "file": "main.py",
+   "at": "/Users/morgan.dev"
+  },
+  {
+   "id": "d14",
+   "repo": "python-neglected",
+   "rule": "HYG-004",
+   "holds": true,
+   "why": "A log file is tracked.",
+   "file": "server.log"
+  },
+  {
+   "id": "d15",
+   "repo": "python-neglected",
+   "rule": "SEC-002",
+   "holds": true,
+   "why": "Private key block.",
+   "file": "certs/server.key",
+   "at": "BEGIN PRIVATE KEY"
+  },
+  {
+   "id": "d16",
+   "repo": "python-neglected",
+   "rule": "SEC-003",
+   "holds": true,
+   "why": "Private key file.",
+   "file": "certs/server.key"
+  },
+  {
+   "id": "d17",
+   "repo": "python-neglected",
+   "rule": "QUA-002",
+   "holds": true,
+   "why": "Bare except.",
+   "file": "main.py",
+   "at": "except:"
+  },
+  {
+   "id": "d18",
+   "repo": "python-neglected",
+   "rule": "SEC-004",
+   "holds": true,
+   "why": "TLS verification off.",
+   "file": "main.py",
+   "at": "verify=False"
+  },
+  {
+   "id": "d19",
+   "repo": "node-risky",
+   "rule": "SEC-004",
+   "holds": true,
+   "why": "TLS verification off.",
+   "file": "src/index.js",
+   "at": "rejectUnauthorized"
+  },
+  {
+   "id": "d20",
+   "repo": "node-risky",
+   "rule": "CI-006",
+   "holds": true,
+   "why": "Step disabled with if: false.",
+   "file": ".github/workflows/ci.yml",
+   "at": "if: false"
+  },
+  {
+   "id": "d21",
+   "repo": "node-risky",
+   "rule": "HYG-003",
+   "holds": true,
+   "why": "node_modules is not ignored.",
+   "file": ".gitignore",
+   "at": "dist/"
+  },
+  {
+   "id": "d22",
+   "repo": "python-healthy",
+   "rule": "TST-001",
+   "holds": false,
+   "why": "tests/test_app.py exists."
+  },
+  {
+   "id": "d23",
+   "repo": "python-healthy",
+   "rule": "CI-003",
+   "holds": false,
+   "why": "GitHub Actions is configured."
+  },
+  {
+   "id": "d24",
+   "repo": "node-healthy",
+   "rule": "CI-003",
+   "holds": false,
+   "why": "GitLab CI is configured."
+  },
+  {
+   "id": "d25",
+   "repo": "node-healthy",
+   "rule": "HYG-001",
+   "holds": false,
+   "why": "README.rst counts."
+  },
+  {
+   "id": "d26",
+   "repo": "python-healthy",
+   "rule": "HYG-002",
+   "holds": false,
+   "why": ".gitignore exists."
+  },
+  {
+   "id": "d27",
+   "repo": "node-healthy",
+   "rule": "DEP-002",
+   "holds": false,
+   "why": "yarn.lock counts."
+  },
+  {
+   "id": "d28",
+   "repo": "python-healthy",
+   "rule": "DEP-002",
+   "holds": false,
+   "why": "requirements.txt needs no lockfile."
+  },
+  {
+   "id": "d29",
+   "repo": "python-healthy",
+   "rule": "COL-002",
+   "holds": false,
+   "why": "CONTRIBUTING.md exists."
+  },
+  {
+   "id": "d30",
+   "repo": "python-healthy",
+   "rule": "QUA-001",
+   "holds": false,
+   "why": "flake8 is configured."
+  },
+  {
+   "id": "d31",
+   "repo": "python-healthy",
+   "rule": "SEC-002",
+   "holds": false,
+   "why": "No key; no file named."
+  },
+  {
+   "id": "d32",
+   "repo": "python-healthy",
+   "rule": "CI-008",
+   "holds": false,
+   "why": "The action is pinned to a tag.",
+   "file": ".github/workflows/ci.yml",
+   "at": "actions/checkout@v4"
+  },
+  {
+   "id": "d33",
+   "repo": "python-healthy",
+   "rule": "CI-004",
+   "holds": false,
+   "why": "The gate can fail.",
+   "file": ".github/workflows/ci.yml",
+   "at": "pytest -q"
+  },
+  {
+   "id": "d34",
+   "repo": "python-healthy",
+   "rule": "CI-007",
+   "holds": false,
+   "why": "A PR number is not attacker-controlled text.",
+   "file": ".github/workflows/ci.yml",
+   "at": "pull_request.number"
+  },
+  {
+   "id": "d35",
+   "repo": "python-healthy",
+   "rule": "BLD-003",
+   "holds": false,
+   "why": "A workflow is not a Dockerfile.",
+   "file": ".github/workflows/ci.yml"
+  },
+  {
+   "id": "d36",
+   "repo": "python-healthy",
+   "rule": "BLD-003",
+   "holds": false,
+   "why": "The base image has a tag.",
+   "file": "Dockerfile",
+   "at": "FROM python"
+  },
+  {
+   "id": "d37",
+   "repo": "python-healthy",
+   "rule": "CFG-001",
+   "holds": false,
+   "why": "Container path.",
+   "file": "settings.py",
+   "at": "DATA_DIR"
+  },
+  {
+   "id": "d38",
+   "repo": "python-healthy",
+   "rule": "QUA-002",
+   "holds": false,
+   "why": "The except names an exception.",
+   "file": "app.py",
+   "at": "except OSError"
+  },
+  {
+   "id": "d39",
+   "repo": "python-healthy",
+   "rule": "SEC-004",
+   "holds": false,
+   "why": "Debug is read from the environment.",
+   "file": "settings.py",
+   "at": "DEBUG ="
+  },
+  {
+   "id": "d40",
+   "repo": "python-healthy",
+   "rule": "CI-008",
+   "holds": false,
+   "why": "The quote is real but the evidence is invented.",
+   "file": ".github/workflows/ci.yml",
+   "at": "actions/setup-python",
+   "evidence": "- uses: actions/setup-python@main"
+  },
+  {
+   "id": "d41",
+   "repo": "node-healthy",
+   "rule": "HYG-003",
+   "holds": false,
+   "why": "node_modules is ignored.",
+   "file": ".gitignore",
+   "at": "build/"
+  },
+  {
+   "id": "d42",
+   "repo": "node-risky",
+   "rule": "TST-001",
+   "holds": false,
+   "why": "test/index.test.js exists."
+  }
+ ]
+}
