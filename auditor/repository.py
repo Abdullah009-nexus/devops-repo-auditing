@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import IO, Any, Protocol
@@ -494,6 +495,13 @@ def parse_ls_tree(output: bytes) -> list[TreeBlob]:
     return blobs
 
 
+def parse_ls_links(output: bytes) -> set[str]:
+    """Paths of symbolic links in ``git ls-tree -z`` output. Links are never read, but a
+    README that is a link is still a README."""
+    records = (record.partition(b"\t") for record in output.split(b"\0"))
+    return {path.decode("utf-8", errors="replace") for meta, _, path in records if meta.startswith(b"120000 ")}
+
+
 def parse_git_log(output: str) -> list[dict[str, Any]]:
     """Commits from ``git log --name-only`` output in ``_LOG_FORMAT``.
 
@@ -613,6 +621,47 @@ def run_program(
     return done.returncode, done.stdout
 
 
+def read_blobs(
+    git: list[str], blobs: Iterable[TreeBlob], timeout: float, max_batch_bytes: int
+) -> Iterator[dict[str, bytes]]:
+    """Blob contents by path, a bounded amount at a time.
+
+    One git process per batch: one per file takes minutes on a large repository.
+    """
+    batch: list[TreeBlob] = []
+    size = 0
+    for blob in blobs:
+        if batch and size + (blob.size or 0) > max_batch_bytes:
+            yield _read_batch(git, batch, timeout)
+            batch, size = [], 0
+        batch.append(blob)
+        size += blob.size or 0
+    if batch:
+        yield _read_batch(git, batch, timeout)
+
+
+def _read_batch(git: list[str], blobs: list[TreeBlob], timeout: float) -> dict[str, bytes]:
+    status, output = run_program(
+        [*git, "cat-file", "--batch"],
+        timeout,
+        stdin="".join(f"{blob.object_id}\n" for blob in blobs).encode("ascii"),
+        environment=git_environment(),
+    )
+    if status != 0:
+        raise RepositoryError(f"git cat-file exited with status {status}")
+    contents: dict[str, bytes] = {}
+    position = 0
+    for blob in blobs:
+        end = output.index(b"\n", position)
+        header = output[position:end].split()
+        if len(header) != 3:
+            raise RepositoryError(f"git object {blob.object_id} is missing")
+        start = end + 1
+        position = start + int(header[2]) + 1
+        contents[blob.path] = output[start : position - 1]
+    return contents
+
+
 def _read_bounded(stream: IO[bytes], limit: int, deadline: float) -> bytes | None:
     """At most ``limit + 1`` bytes, or None if the stream is still open at the deadline."""
     # A thread, because a blocking read has no timeout of its own.
@@ -681,6 +730,7 @@ class CloneSource:
             "ls-tree", ["-r", "-l", "-z", "HEAD"], repository.max_tree_listing_bytes
         )
         blobs = parse_ls_tree(listing)
+        self.links = parse_ls_links(listing)
         # GitHub's packed size can be stale or zero, so the real tree is checked too.
         if len(blobs) > repository.max_checkout_files:
             raise _GitFailure("repository exceeds repository.max_checkout_files")

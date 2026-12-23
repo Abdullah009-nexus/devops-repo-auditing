@@ -75,6 +75,7 @@ class GitHubSettings:
 class RepositorySettings:
     max_file_bytes: int = _bounded(1)
     max_listed_files: int = _bounded(1)
+    max_scan_files: int = _bounded(1)
     backend: str = _one_of("clone", "api")
     clone_depth: int = _bounded(1)
     clone_timeout_seconds: float = _bounded(1)
@@ -164,6 +165,7 @@ class GuardSettings:
     max_batch_bytes: int = _bounded(1)
     timeout_seconds: float = _bounded(1)
     notify: bool
+    max_comment_chars: int = _bounded(1000)
     watch_hour: int = _bounded(0, 23)
     watch_minute: int = _bounded(0, 59)
     watch_lookback_days: int = _bounded(1)

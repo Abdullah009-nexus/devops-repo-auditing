@@ -24,7 +24,9 @@ from auditor.repository import (
     _run_git,
     hardened_git_config,
     parse_git_log,
+    parse_ls_links,
     parse_ls_tree,
+    read_blobs,
 )
 from auditor.rules import load_scan
 from auditor.settings import Settings
@@ -84,13 +86,19 @@ class LocalSource:
         self._workspace = Path(tempfile.mkdtemp(prefix=settings.repository.temp_dir_prefix))
         self._git = _Git(self.root, settings, self._workspace)
         self._log_limit = settings.git_log.max_output_bytes
-        self._limit = settings.repository.max_listed_files
+        self._settings = settings
+        self._limit = settings.repository.max_scan_files
         self._objects: dict[str, str] = {}
+        self._preloaded: dict[str, bytes] = {}
+        self.links: set[str] = set()
         self._ref = "HEAD"
         try:
             top = self._git.text("rev-parse", "--show-toplevel")
-            if top is None:
-                self._open_folder(branch, settings)
+            if top is None and self._is_bare():
+                # A copy without a working folder, as the GitHub Actions use.
+                self._open_branch(self.root, branch or "HEAD")
+            elif top is None:
+                self._open_folder(branch)
             elif branch is None:
                 self._open_worktree(Path(top))
             else:
@@ -99,10 +107,16 @@ class LocalSource:
             self.close()
             raise
 
-    def _open_folder(self, branch: str | None, settings: Settings) -> None:
+    def _is_bare(self) -> bool:
+        # --git-dir must be this folder: git also looks upwards for one.
+        if self._git.text("rev-parse", "--is-bare-repository") != "true":
+            return False
+        return Path(self._git.text("rev-parse", "--absolute-git-dir") or "").resolve() == self.root
+
+    def _open_folder(self, branch: str | None) -> None:
         if branch is not None:
             raise RepositoryError(f"{self.root} is not a git repository, so it has no branches.")
-        files, self.truncated = _list_directory(self.root, settings.repository.max_listed_files)
+        files, self.truncated = _list_directory(self.root, self._limit)
         skipped = set(load_scan()["skip_directories"])
         self.files = {p: s for p, s in files.items() if skipped.isdisjoint(p.split("/")[:-1])}
         self.tracked = set(self.files)
@@ -118,6 +132,7 @@ class LocalSource:
         include = load_scan()["always_include"]
         hidden = {p for p in ignored if any(fnmatch.fnmatchcase(p, g) for g in include)}
         self.files = {}
+        self.links = {name for name in tracked | untracked if (top / name).is_symlink()}
         for name in sorted(tracked | untracked | hidden):
             file = top / name
             if file.is_file() and not file.is_symlink():
@@ -154,7 +169,9 @@ class LocalSource:
         self.target = ScanTarget(str(top), branch, sha, None)
 
     def _tree(self, ref: str) -> dict[str, TreeBlob]:
-        return {blob.path: blob for blob in parse_ls_tree(self._git("ls-tree", "-r", "-l", "-z", ref))}
+        listing = self._git("ls-tree", "-r", "-l", "-z", ref)
+        self.links = parse_ls_links(listing)
+        return {blob.path: blob for blob in parse_ls_tree(listing)}
 
     @property
     def default_branch(self) -> str:
@@ -165,9 +182,41 @@ class LocalSource:
             raise RepositoryError(f"File is not present in the repository tree: {path}")
         if not self._objects:
             return _read_directory_file(self.root, path, limit)
+        if path in self._preloaded:
+            return self._preloaded.pop(path)
         if (self.files[path] or 0) > limit:
             raise RepositoryError(f"File exceeds the {limit}-byte inspection limit: {path}")
         return self._git("cat-file", "blob", self._objects[path], limit=limit)
+
+    def preload(self, limit: int) -> None:
+        """Read every file up to ``limit`` bytes at once; no effect on a working folder."""
+        guard = self._settings.guard
+        blobs = [
+            TreeBlob(path, object_id, self.files[path])
+            for path, object_id in self._objects.items()
+            if (self.files[path] or 0) <= limit
+        ]
+        for batch in read_blobs(self._git._base, blobs, guard.timeout_seconds, guard.max_batch_bytes):
+            self._preloaded.update(batch)
+
+    def common_ancestor(self, ref: str) -> str:
+        """Where this commit and ``ref`` parted, so newer work on ``ref`` is not blamed on
+        this side. ``ref`` itself when a shallow copy does not reach back that far."""
+        other = self._git.text("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+        if other is None:
+            raise RepositoryError(f"Branch or commit not found: {ref}")
+        own = self.target.commit_sha
+        return (own and self._git.text("merge-base", own, other)) or other
+
+    def branches(self) -> dict[str, list[str]]:
+        """Local and remote branch names by commit."""
+        found: dict[str, list[str]] = {}
+        listing = self._git("for-each-ref", "--format=%(objectname) %(symref) %(refname)", "refs/heads", "refs/remotes")
+        for line in listing.decode("utf-8", errors="replace").splitlines():
+            commit, symref, name = line.split(" ", 2)
+            if not symref:  # origin/HEAD only points at another branch
+                found.setdefault(commit, []).append(name.split("/", 2)[2])
+        return found
 
     def commits(self, max_commits: int, path: str | None = None) -> list[dict[str, Any]]:
         if self.target.commit_sha is None:

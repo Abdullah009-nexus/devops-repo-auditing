@@ -17,6 +17,7 @@ metadata_max_chars = 200            # per string field returned by get_repo_meta
 [repository]
 max_file_bytes = 262144             # 256 KiB
 max_listed_files = 5000
+max_scan_files = 50000              # local scans: no model has to read the listing
 # "clone" makes a hardened shallow clone and falls back to the API if git is
 # missing or the clone fails; "api" never runs git.
 backend = "clone"
@@ -120,6 +121,7 @@ block_severities = ["critical"]
 max_file_bytes = 5242880            # 5 MiB; a payload can be larger than an ordinary source file
 max_batch_bytes = 67108864          # 64 MiB of file content held in memory at a time
 timeout_seconds = 120               # per git or gh command
+max_comment_chars = 60000           # GitHub refuses comments above 65536
 notify = true                       # desktop notification for a block or a new watch alert
 watch_hour = 9                      # local time of the daily watch
 watch_minute = 0

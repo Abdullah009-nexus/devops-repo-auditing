@@ -21,7 +21,7 @@ from auditor.redaction import (
     redact_secrets,
     redacted_lines,
 )
-from auditor.rules import get_rule, load_catalog
+from auditor.rules import get_rule, load_catalog, load_scan
 from auditor.settings import ConfigError
 
 
@@ -64,7 +64,7 @@ def _is_fixture(path: str) -> bool:
     return any(fragment in folded for fragment in _audit("fixture_fragments"))
 
 
-def _is_workflow(path: str) -> bool:
+def is_workflow(path: str) -> bool:
     return path.casefold().startswith(_audit("workflow_directory"))
 
 
@@ -152,6 +152,60 @@ def _is_credential(key: str, value: str, policy: _CredentialPolicy) -> bool:
     )
 
 
+def credential_doubt(path: str, content: str, line: int) -> str | None:
+    """Why the value on this line may not be a real credential, or None if it looks like one."""
+
+    def setting(key: str) -> Any:
+        return _detector("credential_confidence", key)
+
+    lines = content.splitlines()
+    text = lines[line - 1] if line <= len(lines) else ""
+    found = [(a.key, a.value) for a in find_secret_assignments(text, packaged_secret_rules())]
+    in_config = not _matches_any(_base_name(path), _detector("hardcoded_credential", "code_globs"))
+    if is_comment_in_code(path, content, line):
+        return "it is in a comment, where values are usually examples."
+    # No key on the line: the value of a key further up.
+    for key, raw in found or [("password", text.strip().rstrip(","))]:
+        value = raw.strip("\"'")
+        folded = value.casefold()
+        if (
+            not value.isascii()
+            or any(c.isspace() for c in value)
+            or re.search(setting("reference_pattern"), value)
+            or any(marker in folded for marker in setting("doubtful_markers"))
+        ):
+            continue
+        is_password = re.search(setting("password_key_pattern"), key) is not None
+        minimum = setting("password_min_length" if is_password else "other_min_length")
+        mixed = any(c.isdigit() for c in value) and any(c.isalpha() for c in value)
+        if len(value) >= minimum and mixed:
+            return None
+        if in_config and is_password and re.search(setting("setting_key_pattern"), key):
+            return None
+    return "the value may be an ordinary word, a name or a placeholder; look at it."
+
+
+def is_comment_in_code(path: str, content: str, line: int) -> bool:
+    lines = content.splitlines()
+    return (
+        _matches_any(_base_name(path), _detector("hardcoded_credential", "code_globs"))
+        and line <= len(lines)
+        and _rx("absolute_path", "comment_pattern").match(lines[line - 1]) is not None
+    )
+
+
+def env_file_doubt(path: str, content: str) -> str | None:
+    """Why a committed env file may hold only defaults, or None if a value looks real."""
+    if not _is_env_file(_base_name(path).casefold()):
+        return None
+    numbers = range(1, len(content.splitlines()) + 1)
+    rules = packaged_secret_rules()
+    lines = content.splitlines()
+    if any(find_secret_assignments(lines[n - 1], rules) and not credential_doubt(path, content, n) for n in numbers):
+        return None
+    return "the file is committed, but its values look like placeholders."
+
+
 def _multiline_hits(
     lines: Sequence[str],
     shown: Sequence[str],
@@ -176,10 +230,15 @@ def _token_hits(path: str, content: str) -> list[_Hit]:
     markers = _detector("secret_token", "fake_markers")
     shown = redacted_lines(content)
     hits: list[_Hit] = []
-    for index, line in enumerate(content.splitlines()):
+    lines = content.splitlines()
+    body = _rx("secret_token", "key_body_pattern")
+    span = _detector("secret_token", "key_body_lines")
+    for index, line in enumerate(lines):
         if any(marker in line.casefold() for marker in markers):
             continue
-        if rules.private_key_begin.search(line) or any(p.search(line) for p in rules.token_patterns):
+        begin = rules.private_key_begin.search(line)
+        has_key = begin and body.search("\n".join([line[begin.end() :], *lines[index + 1 : index + span]]))
+        if has_key or any(p.search(line) for p in rules.token_patterns):
             hits.append((index + 1, shown[index]))
     return hits
 
@@ -333,7 +392,10 @@ def _generated_prefix(path: str) -> str | None:
     parts = path.split("/")
     top_level = _detector("generated_files", "top_level_directories")
     artefacts = tuple(_detector("generated_files", "artefact_suffixes"))
-    if len(parts) > 1 and _matches_any(parts[0], top_level) and path.casefold().endswith(artefacts):
+    is_script = parts[0].casefold() == _detector("generated_files", "script_directory") and path.casefold().endswith(
+        _detector("generated_files", "script_suffix")
+    )
+    if len(parts) > 1 and _matches_any(parts[0], top_level) and path.casefold().endswith(artefacts) and not is_script:
         return parts[0] + "/"
     for depth, part in enumerate(parts[:-1], start=1):
         if _matches_any(part, _detector("generated_files", "directory_globs")):
@@ -368,9 +430,13 @@ def _absolute_path_hits(path: str, content: str) -> list[_Hit]:
         return []
     patterns = [re.compile(p) for p in _detector("absolute_path", "patterns")]
     ignored = _detector("absolute_path", "ignored_users")
+    comment = _rx("absolute_path", "comment_pattern")
+    inline_tests = _rx("absolute_path", "inline_tests_pattern")
     hits: list[_Hit] = []
     for index, line in enumerate(content.splitlines()):
-        if _is_comment(line):
+        if inline_tests.match(line):
+            break
+        if comment.match(line):
             continue
         if any(
             match["user"].casefold() not in ignored
@@ -412,7 +478,7 @@ def _dockerfile_hits(path: str, content: str) -> list[_Hit]:
 
 def _workflow_only(detector: Callable[[str, str], list[_Hit]]) -> Callable[[str, str], list[_Hit]]:
     def run(path: str, content: str) -> list[_Hit]:
-        return detector(path, content) if _is_workflow(path) else []
+        return detector(path, content) if is_workflow(path) else []
 
     return run
 
@@ -514,6 +580,27 @@ _PATH_DETECTORS: dict[str, Callable[[Sequence[str], Mapping[str, str]], list[tup
 }
 
 
+def is_sample_path(path: str) -> bool:
+    """Whether a file is an example or test data, by the folder it is in."""
+    folded = path.casefold()
+    return any(fnmatch.fnmatchcase(folded, glob) for glob in load_scan()["sample_globs"])
+
+
+def is_inert_sample(finding: Mapping[str, Any], findings: Iterable[Mapping[str, Any]]) -> bool:
+    """A script named like an image, in test data, with nothing found that would run it.
+
+    Any other malware finding is a possible launcher, so then nothing is excused.
+    """
+    return (
+        finding["rule_id"] == "MAL-002"
+        and is_sample_path(finding["file"])
+        and not any(
+            f["rule_id"].startswith("MAL-") and not (f["rule_id"] == "MAL-002" and is_sample_path(f["file"]))
+            for f in findings
+        )
+    )
+
+
 def may_hold_malware(path: str) -> bool:
     """Whether a malware detector would look inside this file, so others need not be read."""
     name = _base_name(path)
@@ -527,6 +614,11 @@ def may_hold_malware(path: str) -> bool:
 
 def is_package_manifest(path: str) -> bool:
     return _base_name(path) == _detector("script_dropper", "manifest")
+
+
+def content_rule_ids() -> list[str]:
+    """Rules decided from one file's text alone, so an unchanged file gives the same result."""
+    return [rule.id for rule in load_catalog().rules if rule.detector in _CONTENT_DETECTORS]
 
 
 def _check_registry() -> None:
@@ -559,6 +651,7 @@ def audit_inspected_files(
     files: Mapping[str, str],
     paths: Sequence[str] | None = None,
     rule_ids: Sequence[str] | None = None,
+    max_per_rule: int | None = None,
 ) -> dict[str, object]:
     """Run the detectors on files the model already read, and on listed paths if given."""
     wanted = None if rule_ids is None else set(rule_ids)
@@ -569,7 +662,7 @@ def audit_inspected_files(
     }
     checked_paths = sorted(files)
     tracked = sorted(set(paths or ()) | set(files))
-    limit = _audit("max_findings_per_rule")
+    limit = max_per_rule or _audit("max_findings_per_rule")
     findings: list[dict[str, object]] = []
     counts: dict[str, int] = {}
     capped: set[str] = set()

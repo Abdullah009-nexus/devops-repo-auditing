@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
-from auditor import cli
+from auditor import __version__, cli
 from auditor.llm_client import LLMClient, LLMError
 from auditor.loop import AgentError, AuditAgent
 from auditor.redaction import packaged_secret_rules, redact_secrets
@@ -46,7 +46,7 @@ def run_agent(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Audit a public GitHub repository for evidence-based DevOps issues.",
-        epilog="Local use without a model: devops-audit {scan,verify,rules,guard} --help",
+        epilog="Local use without a model: devops-audit {scan,baseline,verify,rules,guard} --help",
     )
     parser.add_argument("--repo", required=True, help="Public GitHub repository URL")
     parser.add_argument("--output", required=True, help="Path for the JSON report")
@@ -67,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=1,
         help="1 lists verified findings only; 2 adds unverified ones, statuses and the commit",
     )
+    parser.add_argument("--version", action="version", version=f"devops-audit {__version__}")
     parser.add_argument("--verbose", action="store_true", help="Log progress to stderr")
     return parser
 
