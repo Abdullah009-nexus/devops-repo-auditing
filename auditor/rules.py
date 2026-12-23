@@ -135,6 +135,32 @@ def load_catalog() -> Catalog:
     return parse_catalog(document, str(RULES_PATH))
 
 
+@functools.cache
+def load_absence() -> dict[str, Any]:
+    """The ``[absence]`` table: which rules claim something is missing, and how to check."""
+    try:
+        with RULES_PATH.open("rb") as handle:
+            table = tomllib.load(handle).get("absence")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"Cannot read absence checks from {RULES_PATH}: {exc}") from exc
+    if not isinstance(table, dict):
+        raise ConfigError("rules.toml: missing section [absence].")
+    return table
+
+
+@functools.cache
+def load_support() -> dict[str, dict[str, str]]:
+    """The ``[support.*]`` tables: what a cited line must show, per rule."""
+    try:
+        with RULES_PATH.open("rb") as handle:
+            table = tomllib.load(handle).get("support")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"Cannot read support checks from {RULES_PATH}: {exc}") from exc
+    if not isinstance(table, dict):
+        raise ConfigError("rules.toml: missing [support.*] tables.")
+    return table
+
+
 def known_rule(rule_id: str) -> bool:
     return rule_id in load_catalog().by_id()
 

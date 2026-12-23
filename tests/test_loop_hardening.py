@@ -186,6 +186,8 @@ class MessageHygieneTests(LoopTestCase):
         absence = {
             key: value for key, value in FINDING.items() if key not in ("file", "line")
         }
+        # Only a rule about something missing may leave the file out.
+        absence.update(rule_id="CI-003", category="ci_cd", severity="medium")
         report = self.run_loop(
             reply(call("list_files", {}, "l")),
             reply(call(REPORT_FINDING, absence, "a")),

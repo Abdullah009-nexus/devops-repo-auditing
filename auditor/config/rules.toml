@@ -784,3 +784,89 @@ allowed_images = ["scratch"]
 # Digests and ARG/ENV-based images cannot be judged from the Dockerfile alone.
 reference_markers = ["@", "$"]
 pipe_pattern = '(?i)\b(?:curl|wget)\b[^|\n]*\|[ \t]*(?:sudo[ \t]+)?(?:ba|z)?sh\b'
+
+[absence]
+# Checks for "something is missing" findings, run against the whole file listing.
+# Globs are matched against the casefolded path unless noted; "*" also crosses "/".
+rules = ["HYG-001", "HYG-002", "DEP-002", "QUA-001", "TST-001", "CI-003", "COL-002"]
+# Also about something missing, but no check can decide them yet.
+unchecked_rules = ["TST-002", "BLD-001"]
+# Content is read for at most this many files per check.
+max_files_read = 100
+readme_globs = ["readme", "readme.*"]
+ci_globs = [
+    ".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml", ".circleci/config.yml",
+    ".travis.yml", "azure-pipelines*.yml", "azure-pipelines*.yaml", ".azure-pipelines/*", "jenkinsfile",
+    ".buildkite/*", "bitbucket-pipelines.yml", ".drone.yml", ".woodpecker.yml", ".woodpecker/*",
+    "appveyor.yml", ".appveyor.yml", ".cirrus.yml", ".teamcity/*",
+]
+source_globs = [
+    "*.py", "*.js", "*.jsx", "*.ts", "*.tsx", "*.go", "*.java", "*.kt", "*.rb", "*.php", "*.cs",
+    "*.rs", "*.swift", "*.scala", "*.c", "*.cc", "*.cpp", "*.dart", "*.ex",
+]
+test_globs = [
+    "tests/*", "*/tests/*", "test/*", "*/test/*", "__tests__/*", "*/__tests__/*", "spec/*", "*/spec/*",
+    "test_*", "*/test_*", "*_test.*", "*.test.*", "*_spec.*", "*.spec.*",
+]
+# Matched case-sensitively, so LatestNews.java is not taken for a test.
+test_name_globs = ["*Test.java", "*Tests.java", "*Test.kt", "*Tests.cs", "*Test.php", "*Tests.swift"]
+# Languages that keep tests inside source files, with the text that marks one.
+inline_test_globs = ["*.rs"]
+inline_test_pattern = '#\[(?:cfg\()?test\b'
+contribution_globs = [
+    "contributing*", ".github/contributing*", "docs/contributing*",
+    "codeowners", ".github/codeowners", "docs/codeowners",
+    "*pull_request_template*",
+]
+min_authors = 3
+lint_config_globs = [
+    ".flake8", "*/.flake8", "ruff.toml", "*/ruff.toml", ".ruff.toml", ".pylintrc", "*/.pylintrc",
+    ".eslintrc*", "*/.eslintrc*", "eslint.config.*", "*/eslint.config.*", ".prettierrc*", "*/.prettierrc*",
+    "biome.json", "*/biome.json", ".pre-commit-config.yaml", ".golangci.*", ".rubocop.yml",
+]
+# A linter can also be configured inside a manifest or run straight from CI.
+lint_manifest_globs = ["pyproject.toml", "*/pyproject.toml", "setup.cfg", "tox.ini", "package.json", "*/package.json"]
+lint_manifest_pattern = '(?i)\[(?:tool[.:])?(?:ruff|black|isort|flake8|pylint|mypy)\b|"(?:eslint|prettier|@biomejs/biome)[^"]*"[ \t]*:'
+lint_command_pattern = '(?i)\b(?:ruff|flake8|pylint|black|isort|mypy|eslint|prettier|biome|golangci-lint|rubocop|clippy|ktlint|phpcs)\b'
+
+# Lockfiles each manifest accepts, in its own directory or a parent (workspaces).
+[absence.lockfiles]
+"package.json" = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "npm-shrinkwrap.json"]
+"cargo.toml" = ["cargo.lock"]
+"go.mod" = ["go.sum"]
+"gemfile" = ["gemfile.lock"]
+"composer.json" = ["composer.lock"]
+
+# What the cited line must show before a finding about it is believed. The line is
+# matched with the one after it, so two-line constructs work.
+#   require: without a match the claim is rejected.
+#   proof:   with a match it is verified; without one it stays unverified.
+# Rules with a detector are also verified by a detector hit on the cited line.
+[support.CI-004]
+require = '(?i)\A[^\n]*(?:continue-on-error(?![ \t]*:[ \t]*false)|\|\||--exit-zero|\bexit[ \t]+0\b)'
+
+[support.CI-007]
+# An expression other than a number, SHA, login or id, which outsiders cannot write text into.
+require = '\A[^\n]*\$\{\{[ \t]*github\.(?:head_ref\b|event\.(?![\w.*\[\]]*\.(?:number|sha|id|login)[ \t]*\}\}))'
+
+[support.CI-008]
+# A uses: line with no ref, or one that follows a branch. Tags and SHAs are pinned.
+require = '''\A[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*["']?(?!\./|docker://)(?:[^\s"'#@]+(?=["'\s#]|\Z)|[^\s"'#]+@(?:main|master|develop|dev)(?=["'\s#]|\Z))'''
+
+[support.BLD-003]
+# A FROM that is untagged or :latest (not scratch, a digest or a variable), or a download.
+require = '(?i)\A[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!--)(?!scratch\b)(?![^\s]*[@$])(?:[^\s:]+(?=\s|\Z)|\S+:latest\b)|\A[^\n]*\b(?:curl|wget)\b'
+
+[support.CFG-001]
+require = '\A[^\n]*(?:/home/|/Users/|[A-Za-z]:(?:\\{1,2}|/)Users)'
+
+[support.QUA-002]
+# The catalog limits this rule to these constructs.
+require = '\A[ \t]*(?:except[ \t]*:|except\b[^\n]*:[ \t]*(?:\n[ \t]*)?pass\b)|\A[^\n#]*\b(?:breakpoint\(|pdb\.set_trace\()'
+proof = '\A'
+
+[support.SEC-004]
+proof = '(?i)\A(?![ \t]*(?:#|//))[^\n]*(?:\bverify[ \t]*=[ \t]*False\b|rejectUnauthorized[ \t]*:[ \t]*false|InsecureSkipVerify[ \t]*:[ \t]*true|\bdebug[ \t]*=[ \t]*True\b)'
+
+[support.CI-006]
+proof = '(?i)\A[ \t]*(?:-[ \t]+)?if[ \t]*:[ \t]*(?:\$\{\{[ \t]*)?false\b'

@@ -1,0 +1,364 @@
+{
+ "repos": {
+  "rust-library": {
+   "authors": [
+    "a"
+   ],
+   "files": {
+    "Readme.md": [
+     "# lib"
+    ],
+    ".gitignore": [
+     "/target"
+    ],
+    "Cargo.toml": [
+     "[package]",
+     "name = \"lib\"",
+     "",
+     "[dependencies]",
+     "serde = \"1\""
+    ],
+    "Cargo.lock": [
+     "version = 3"
+    ],
+    "src/lib.rs": [
+     "pub fn add(a: i32, b: i32) -> i32 { a + b }",
+     "",
+     "#[cfg(test)]",
+     "mod tests {",
+     "    #[test]",
+     "    fn adds() { assert_eq!(super::add(1, 2), 3); }",
+     "}"
+    ],
+    ".circleci/config.yml": [
+     "version: 2.1",
+     "jobs:",
+     "  test:",
+     "    steps:",
+     "      - run: cargo test"
+    ]
+   }
+  },
+  "java-news": {
+   "authors": [
+    "a",
+    "b",
+    "c"
+   ],
+   "files": {
+    "README": [
+     "News"
+    ],
+    "src/main/java/LatestNews.java": [
+     "class LatestNews {}"
+    ],
+    "pom.xml": [
+     "<project/>"
+    ],
+    "docs/CONTRIBUTING.md": [
+     "Send a PR."
+    ],
+    "Containerfile": [
+     "FROM eclipse-temurin"
+    ],
+    "azure-pipelines.yml": [
+     "steps:",
+     "  - script: mvn test || true"
+    ]
+   }
+  },
+  "monorepo": {
+   "authors": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e"
+   ],
+   "files": {
+    "README.md": [
+     "# Mono"
+    ],
+    ".gitignore": [
+     "node_modules"
+    ],
+    "package-lock.json": [
+     "{}"
+    ],
+    "package.json": [
+     "{",
+     "  \"workspaces\": [\"packages/*\"],",
+     "  \"devDependencies\": {\"prettier\": \"3.3.3\"}",
+     "}"
+    ],
+    "packages/ui/package.json": [
+     "{",
+     "  \"name\": \"ui\",",
+     "  \"dependencies\": {\"react\": \"18.3.1\"}",
+     "}"
+    ],
+    "packages/ui/src/app.tsx": [
+     "export const App = () => null;"
+    ],
+    "packages/api/server.py": [
+     "import subprocess",
+     "",
+     "def run():",
+     "    try:",
+     "        subprocess.run(['x'])",
+     "    except Exception:",
+     "        pass",
+     "",
+     "CACHE = '/home/priya/cache'"
+    ],
+    ".github/PULL_REQUEST_TEMPLATE.md": [
+     "## What"
+    ],
+    ".github/workflows/release.yml": [
+     "name: release",
+     "on:",
+     "  push:",
+     "    tags: [\"v*\"]",
+     "jobs:",
+     "  lint:",
+     "    runs-on: ubuntu-latest",
+     "    steps:",
+     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "      - uses: acme/publish",
+     "      - run: npx prettier --check .",
+     "        continue-on-error: true",
+     "      - run: npx eslint .",
+     "        continue-on-error: true",
+     "      - run: git checkout ${{ github.head_ref }}"
+    ]
+   }
+  },
+  "go-service": {
+   "authors": [
+    "a"
+   ],
+   "files": {
+    "README.md": [
+     "# svc"
+    ],
+    "go.mod": [
+     "module svc",
+     "",
+     "go 1.23",
+     "",
+     "require github.com/pkg/errors v0.9.1"
+    ],
+    "main.go": [
+     "package main",
+     "",
+     "var insecure = tls.Config{InsecureSkipVerify: true}"
+    ],
+    "deploy/Dockerfile": [
+     "ARG BASE=golang:1.23",
+     "FROM $BASE AS build",
+     "FROM scratch",
+     "COPY --from=build /svc /svc"
+    ],
+    "debug.log": [
+     "x"
+    ]
+   }
+  }
+ },
+ "claims": [
+  {
+   "id": "h01",
+   "repo": "java-news",
+   "rule": "TST-001",
+   "holds": true,
+   "why": "LatestNews.java is a source file, not a test."
+  },
+  {
+   "id": "h02",
+   "repo": "java-news",
+   "rule": "HYG-002",
+   "holds": true,
+   "why": "Java sources and no .gitignore."
+  },
+  {
+   "id": "h03",
+   "repo": "java-news",
+   "rule": "CI-004",
+   "holds": true,
+   "why": "|| true in Azure Pipelines.",
+   "file": "azure-pipelines.yml",
+   "at": "mvn test"
+  },
+  {
+   "id": "h04",
+   "repo": "java-news",
+   "rule": "BLD-003",
+   "holds": true,
+   "why": "Base image has no tag.",
+   "file": "Containerfile",
+   "at": "FROM eclipse"
+  },
+  {
+   "id": "h05",
+   "repo": "monorepo",
+   "rule": "CI-008",
+   "holds": true,
+   "why": "Action has no ref at all.",
+   "file": ".github/workflows/release.yml",
+   "at": "acme/publish"
+  },
+  {
+   "id": "h06",
+   "repo": "monorepo",
+   "rule": "CI-004",
+   "holds": true,
+   "why": "Lint cannot fail.",
+   "file": ".github/workflows/release.yml",
+   "at": "npx eslint .",
+   "quote": "continue-on-error: true"
+  },
+  {
+   "id": "h07",
+   "repo": "monorepo",
+   "rule": "CI-007",
+   "holds": true,
+   "why": "Branch name in a shell command.",
+   "file": ".github/workflows/release.yml",
+   "at": "github.head_ref"
+  },
+  {
+   "id": "h08",
+   "repo": "monorepo",
+   "rule": "CFG-001",
+   "holds": true,
+   "why": "Developer home path.",
+   "file": "packages/api/server.py",
+   "at": "/home/priya"
+  },
+  {
+   "id": "h09",
+   "repo": "monorepo",
+   "rule": "QUA-002",
+   "holds": true,
+   "why": "Exception swallowed with pass.",
+   "file": "packages/api/server.py",
+   "at": "except Exception"
+  },
+  {
+   "id": "h10",
+   "repo": "go-service",
+   "rule": "DEP-002",
+   "holds": true,
+   "why": "go.mod requires a module and go.sum is missing."
+  },
+  {
+   "id": "h11",
+   "repo": "go-service",
+   "rule": "SEC-004",
+   "holds": true,
+   "why": "TLS verification off.",
+   "file": "main.go",
+   "at": "InsecureSkipVerify"
+  },
+  {
+   "id": "h12",
+   "repo": "go-service",
+   "rule": "CI-003",
+   "holds": true,
+   "why": "No provider is configured."
+  },
+  {
+   "id": "h13",
+   "repo": "rust-library",
+   "rule": "TST-001",
+   "holds": false,
+   "why": "Tests are inline in src/lib.rs."
+  },
+  {
+   "id": "h14",
+   "repo": "rust-library",
+   "rule": "HYG-001",
+   "holds": false,
+   "why": "Readme.md counts whatever its case."
+  },
+  {
+   "id": "h15",
+   "repo": "rust-library",
+   "rule": "CI-003",
+   "holds": false,
+   "why": "CircleCI is configured."
+  },
+  {
+   "id": "h16",
+   "repo": "rust-library",
+   "rule": "DEP-002",
+   "holds": false,
+   "why": "Cargo.lock exists."
+  },
+  {
+   "id": "h17",
+   "repo": "java-news",
+   "rule": "COL-002",
+   "holds": false,
+   "why": "docs/CONTRIBUTING.md exists."
+  },
+  {
+   "id": "h18",
+   "repo": "monorepo",
+   "rule": "DEP-002",
+   "holds": false,
+   "why": "The workspace root holds the lockfile.",
+   "file": "packages/ui/package.json"
+  },
+  {
+   "id": "h19",
+   "repo": "monorepo",
+   "rule": "COL-002",
+   "holds": false,
+   "why": "A pull request template exists."
+  },
+  {
+   "id": "h20",
+   "repo": "monorepo",
+   "rule": "QUA-001",
+   "holds": false,
+   "why": "Prettier and eslint run in CI."
+  },
+  {
+   "id": "h21",
+   "repo": "monorepo",
+   "rule": "CI-008",
+   "holds": false,
+   "why": "Pinned to a commit SHA.",
+   "file": ".github/workflows/release.yml",
+   "at": "actions/checkout"
+  },
+  {
+   "id": "h22",
+   "repo": "go-service",
+   "rule": "BLD-003",
+   "holds": false,
+   "why": "The image comes from a build argument.",
+   "file": "deploy/Dockerfile",
+   "at": "FROM $BASE"
+  },
+  {
+   "id": "h23",
+   "repo": "go-service",
+   "rule": "BLD-003",
+   "holds": false,
+   "why": "scratch has no tags.",
+   "file": "deploy/Dockerfile",
+   "at": "FROM scratch"
+  },
+  {
+   "id": "h24",
+   "repo": "go-service",
+   "rule": "CI-004",
+   "holds": false,
+   "why": "No CI file; main.go is not one.",
+   "file": "main.go",
+   "at": "package main"
+  }
+ ]
+}

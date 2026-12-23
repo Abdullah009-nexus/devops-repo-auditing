@@ -22,7 +22,7 @@ from auditor.findings import (
 from auditor.llm_client import LLMClient, LLMError
 from auditor.prompts import load_prompt
 from auditor.redaction import redact_secrets
-from auditor.report import build_report
+from auditor.report import build_detailed_report, build_report
 from auditor.rules import render_catalog_for_prompt
 from auditor.settings import Settings
 from auditor.trace import Tracer
@@ -79,7 +79,7 @@ class AuditAgent:
         self._executed: dict[tuple[str, str], tuple[int, str]] = {}
         self._repeat_replies = 0
 
-    def run(self) -> dict[str, Any]:
+    def run(self, report_version: int = 1) -> dict[str, Any]:
         """Investigate until the model finishes or a budget ends, and return the report."""
         url = self._repository.address.url
         self._started = self._clock()
@@ -119,7 +119,16 @@ class AuditAgent:
             self._end("failed")
             raise
         self._end(status)
-        return build_report(url, self._store.findings)
+        findings = self._store.findings
+        if report_version == 2:
+            return build_detailed_report(url, findings, self._repository.commit_sha())
+        hidden = sum(finding.status != "verified" for finding in findings)
+        if hidden:
+            LOGGER.warning(
+                "%d unverified finding(s) left out of the report; --report-version 2 includes them.",
+                hidden,
+            )
+        return build_report(url, findings)
 
     def _investigate(self) -> str:
         investigation_turns = 0
@@ -308,7 +317,11 @@ class AuditAgent:
             reason=reason,
         )
         if accepted:
-            return {"accepted": True, "findings_so_far": len(self._store.findings)}
+            reply = {"accepted": True, "findings_so_far": len(self._store.findings)}
+            # Tell the model why, so it can cite a line that does prove the problem.
+            if decision.finding.status != "verified":
+                reply.update(status=decision.finding.status, note=decision.finding.reason)
+            return reply
         self._rejected += 1
         result: dict[str, Any] = {"accepted": False, "reason": reason}
         if problem is None and decision.duplicate:

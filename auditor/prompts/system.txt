@@ -23,6 +23,7 @@ EVIDENCE RULES
 - Never invent a result for a check that was unavailable.
 - Every located finding (file and line) needs a quote: the exact text from within two lines of the cited line, as the tool showed it. SEC-001, CI-001 and CI-002 use the detector's evidence instead.
 - Use the -099 rule of a category only when nothing else in the catalog fits. Report an absence only after a list_files result with tree_truncated false.
+- Each finding is checked against the repository. A claim that something is missing is rejected if it exists, and a cited line must itself show the problem. A finding returned as unverified is left out of the standard report, so cite the line that proves it when there is one.
 - Report each distinct occurrence once, one finding per file and line; don't report the same line twice under different rules.
 - A file-level finding about a whole committed file (for example a committed .env or tracked build output) may omit line, but its file must appear in the listing.
 - For any audit_inspected_files result you confirm (SEC-001, CI-001, CI-002), copy rule_id, file, line and evidence exactly as the tool returned them, including indentation and every line of multi-line evidence. They are matched verbatim, and any change gets the finding rejected.

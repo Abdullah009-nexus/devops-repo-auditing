@@ -22,9 +22,9 @@ FINDING = {
     "file": "config.py",
     "line": 1,
     "description": "Debug flag enabled",
-    "evidence": "setting = True",
+    "evidence": "debug = True",
     "recommendation": "Disable it",
-    "quote": "setting = True",
+    "quote": "debug = True",
 }
 
 TOOL_CALL = "auditor.loop.RepositoryTools.call"
@@ -36,7 +36,7 @@ def make_repository(settings, files=None):
     with patch("auditor.repository._request_json", return_value=tree):
         source = GitHubApiSource(address, RepositoryMetadata("main", 1), settings)
     repository = GitHubRepository(address, settings, source=source)
-    repository._read_cache = files or {"config.py": "setting = True\n"}
+    repository._read_cache = files or {"config.py": "debug = True\n"}
     repository._inspected_paths = set(repository._read_cache)
     return repository
 
@@ -126,7 +126,7 @@ class InvestigationTests(LoopTestCase):
             TOOL_CALL,
             side_effect=[
                 {"pattern": "debug", "matches": [], "padding": "x" * 300},
-                {"path": "config.py", "content": "1: setting = True"},
+                {"path": "config.py", "content": "1: debug = True"},
             ],
         ) as tools:
             report = self.run_loop(
@@ -261,7 +261,7 @@ class FindingFlowTests(LoopTestCase):
 
     def test_report_has_only_contract_keys_and_no_quote(self):
         report = self.run_loop(
-            reply(call(REPORT_FINDING, {**FINDING, "quote": "setting = True"}, "q")),
+            reply(call(REPORT_FINDING, {**FINDING, "quote": "debug = True"}, "q")),
             reply(finish()),
         )
         self.assertEqual(set(report), {"repository", "violations"})
@@ -400,7 +400,7 @@ class ProgressLedgerTests(LoopTestCase):
         with patch(
             TOOL_CALL,
             side_effect=[
-                {"path": "config.py", "content": "1: setting = True"},
+                {"path": "config.py", "content": "1: debug = True"},
                 {"pattern": "debug", "matches": []},
             ],
         ):

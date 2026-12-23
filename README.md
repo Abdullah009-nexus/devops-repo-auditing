@@ -19,6 +19,7 @@ python agent.py --repo https://github.com/owner/repository --output report.json
 - [Architecture](#architecture)
 - [What it checks](#what-it-checks)
 - [Avoiding false positives](#avoiding-false-positives)
+- [Verification](#verification)
 - [Configuration](#configuration)
 - [Safety](#safety)
 - [Testing and evaluation](#testing-and-evaluation)
@@ -86,7 +87,7 @@ Optional: set `GITHUB_TOKEN` (any read-only token) to raise the GitHub API rate 
 ## Usage, output and exit codes
 
 ```
-python agent.py --repo <github_repository_url> --output <report.json> [--config FILE] [--trace FILE] [--verbose]
+python agent.py --repo <github_repository_url> --output <report.json> [--config FILE] [--trace FILE] [--report-version 1|2] [--verbose]
 ```
 
 | Argument | Required | Meaning |
@@ -95,9 +96,10 @@ python agent.py --repo <github_repository_url> --output <report.json> [--config 
 | `--output` | yes | Where to write the JSON report (checked for writability before the audit starts) |
 | `--config` | no | A TOML file overriding default settings (see [Configuration](#configuration)) |
 | `--trace` | no | Where to write the JSONL run trace (default: `logs/<owner>-<repo>-<timestamp>.jsonl`) |
+| `--report-version` | no | `1` (default) or `2`; see [Verification](#verification) |
 | `--verbose` | no | Log progress (turns, tool calls) to stderr |
 
-**Report format** (exactly these keys):
+**Report format**, version 1 (exactly these keys; see [Verification](#verification) for version 2):
 
 ```json
 {
@@ -218,6 +220,31 @@ Precision matters as much as recall, so the agent is built not to over-report:
 - **Guarded paths:** test fixtures, vendored code, documentation snippets and template files are guarded for secret and config rules.
 - **Healthy-repo traps are tested:** CI service passwords (`POSTGRES_PASSWORD: postgres`), safe `${{ github.event.pull_request.number }}` expressions, public `.env.production` values, i18n strings like `"password": "Password"`, Go `build/` source folders and devcontainer paths all produce zero findings in the evaluation set.
 - **Grounding:** every located finding must quote a line the agent actually read.
+
+---
+
+## Verification
+
+A real quote is not proof that a claim is true, so every finding is also checked against the repository:
+
+| Claim | Check |
+|---|---|
+| Something is missing (tests, CI, README, `.gitignore`, lockfile, linter, contribution guide) | Searched for in the whole file listing and, where needed, in file contents |
+| A line breaks a rule | The rule's detector and `[support.*]` patterns are run on the cited line |
+| Evidence text | Must be at the cited line; otherwise it is replaced with the real line |
+
+The result is **verified**, **unverified** (no check can decide it) or **rejected**.
+
+- **Report version 1** (default) lists verified findings only and prints how many were left out. Rules with no check yet, such as `DEP-001` (unpinned dependencies), therefore do not appear in it.
+- **`--report-version 2`** also lists unverified findings, with `status`, `reason`, `evidence_refs` and `commit_sha`.
+
+"Verified" means the evidence passed the rule's check, not that the finding is guaranteed correct. A finding's description and recommendation are still the model's words.
+
+```bash
+python -m eval.claims   # labelled true and false claims against the validator; no LLM needed
+```
+
+On the current set of 66 claims no false claim is verified and no true one is rejected. The claims were written alongside the checks, so this is a regression test, not a measure of accuracy on unseen repositories.
 
 ---
 

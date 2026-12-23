@@ -89,6 +89,8 @@ def seeded_names() -> set[str]:
     names: set[str] = set()
     for base in (ROOT / "eval" / "cases", ROOT / "tests" / "fixtures"):
         names.update(path.name for path in base.iterdir() if path.is_dir())
+    for path in (ROOT / "eval" / "claims").glob("*.json"):
+        names.update(json.loads(path.read_text(encoding="utf-8"))["repos"])
     return names
 
 

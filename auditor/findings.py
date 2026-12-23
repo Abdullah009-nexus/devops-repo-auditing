@@ -14,11 +14,14 @@ import tomllib
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from auditor.absence import check_absence
 from auditor.checks import AUDIT_RULE_IDS
 from auditor.redaction import RULES_PATH, redact_secrets
-from auditor.rules import get_rule, known_rule, load_catalog
+from auditor.rules import get_rule, known_rule, load_absence, load_catalog
 from auditor.schema import CATEGORIES, REQUIRED_FIELDS, SEVERITIES, Finding, normalize_category
+from auditor.support import check_support
 from auditor.settings import AgentSettings, ConfigError
+from auditor.verdict import REJECTED, UNVERIFIED, VERIFIED, Verdict
 from tools import GitHubRepository, RepositoryError
 
 
@@ -188,6 +191,13 @@ class FindingStore:
         )
         if problem:
             return _reject(problem)
+        verdict = self._judge(candidate["rule_id"], file_path, line, quote)
+        if verdict.status == REJECTED:
+            return _reject(verdict.reason or "the repository does not support this finding.")
+        line = verdict.line or line
+        evidence = verdict.evidence or self._real_evidence(
+            candidate["rule_id"], file_path, line, candidate["evidence"]
+        )
         finding = Finding(
             rule_id=self._scrub(candidate["rule_id"]),
             category=category,
@@ -195,8 +205,10 @@ class FindingStore:
             file=self._scrub(file_path) if file_path is not None else None,
             line=line,
             description=self._scrub(candidate["description"]),
-            evidence=self._scrub(candidate["evidence"]),
+            evidence=self._scrub(evidence),
             recommendation=self._scrub(candidate["recommendation"]),
+            status=verdict.status,
+            reason=verdict.reason,
         )
         key = self._root_cause_key(finding)
         if key in self._keys:
@@ -219,15 +231,50 @@ class FindingStore:
         where = f"{kept.rule_id} at {kept.file or 'the repository'}" + (
             f":{kept.line}" if kept.line is not None else ""
         )
-        # One root cause, one entry: a stronger reading of it replaces the weaker one.
-        if SEVERITIES.index(finding.severity) < SEVERITIES.index(kept.severity):
+        # One root cause, one entry: proof beats severity, then the stronger reading wins.
+        if (finding.status == VERIFIED, -SEVERITIES.index(finding.severity)) > (
+            kept.status == VERIFIED,
+            -SEVERITIES.index(kept.severity),
+        ):
             self._findings[index] = finding
             return _reject(
-                f"duplicate of {where}; the entry was replaced because {finding.severity} "
-                f"is higher than {kept.severity}.",
+                f"duplicate of {where}; the entry was replaced because this one is "
+                "better supported or more severe.",
                 duplicate=True,
             )
         return _reject(f"duplicate of {where}, which was already reported.", duplicate=True)
+
+    def _judge(
+        self, rule_id: str, file_path: str | None, line: int | None, quote: str | None
+    ) -> Verdict:
+        """Whether the repository supports the claim, beyond the location being real."""
+        absence = load_absence()
+        if rule_id in absence["rules"]:
+            return check_absence(self._repository, rule_id, file_path)
+        if file_path is None:
+            # Only a claim about something missing can be made without naming a file.
+            if rule_id not in absence["unchecked_rules"] and not rule_id.endswith("-099"):
+                return Verdict(REJECTED, f"{rule_id} is about something in a file; give file and line.")
+            return Verdict(UNVERIFIED, f"no check can decide {rule_id} yet.")
+        return check_support(
+            self._repository, rule_id, file_path, line, quote, _guard("grounding_radius")
+        )
+
+    def _real_evidence(
+        self, rule_id: str, file_path: str | None, line: int | None, evidence: str
+    ) -> str:
+        """The model's evidence if it is really near the cited line, else that line itself."""
+        # Strict rules were matched verbatim; without a line there is nothing to compare.
+        if file_path is None or line is None or rule_id in load_catalog().audit["strict_rule_ids"]:
+            return evidence
+        radius = _guard("grounding_radius")
+        nearby = self._repository.redacted_window(file_path, max(line - radius, 1), line + radius)
+        window = _squash(" ".join(nearby))
+        # Models often copy the "12: " prefix that read_file shows.
+        claimed = _squash(re.sub(r"(?m)^\s*\d+:\s?", "", evidence))
+        if claimed and claimed in window:
+            return evidence
+        return " ".join(self._repository.redacted_window(file_path, line, line)).strip() or evidence
 
     def _catalog_problem(self, candidate: dict[str, Any], category: str) -> str | None:
         rule_id = candidate["rule_id"]
