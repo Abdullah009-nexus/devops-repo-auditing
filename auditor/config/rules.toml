@@ -949,3 +949,11 @@ node_pattern = '(?:\A|&&|\|\||;)[ \t]*node[ \t]+(?P<target>[^\s;&|-][^\s;&|]*)(?
 disguised_suffixes = [".woff", ".woff2", ".ttf", ".eot", ".otf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".txt", ".dat", ".md"]
 install_scripts = ["preinstall", "install", "postinstall", "prepare"]
 download_pattern = '(?i)\b(?:curl|wget)\b[^|]*\|[ \t]*(?:sudo[ \t]+)?(?:(?:ba|z)?sh|node)\b'
+
+[scan]
+# Untracked files that are scanned even when .gitignore hides them: they can still run.
+always_include = [".vscode/tasks.json", "*/.vscode/tasks.json", ".vscode/settings.json", "*/.vscode/settings.json"]
+# Skipped in a folder that is not a git repository and so has no ignore rules to follow.
+skip_directories = ["node_modules", "vendor", ".venv", "venv", "__pycache__", "dist", "build"]
+# These rules say a file is committed, so untracked files are not reported under them.
+tracked_only_rules = ["SEC-003", "HYG-004"]
