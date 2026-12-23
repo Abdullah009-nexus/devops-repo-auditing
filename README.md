@@ -36,7 +36,7 @@
 
 ## Quick start
 
-You need Python 3.11 or newer and `git`, on macOS or Linux. There are no third-party Python packages. On Windows the guard is not supported and the rest has not been tested.
+You need Python 3.11 or newer and `git`, on macOS, Linux or Windows. There are no third-party Python packages. On Windows, install the [Claude Code plugin](#use-it-with-an-ai-assistant) instead of following the commands below, which are for macOS and Linux. The [guard](#automatic-guard) does not support Windows yet.
 
 ```bash
 python3 -m venv ~/.devops-audit/venv
@@ -154,6 +154,13 @@ On an older version, use two:
 /plugin marketplace add Abdullah009-nexus/devops-repo-auditing
 /plugin install devops-audit@devops-repo-auditing
 ```
+
+On Windows, first install:
+
+- [Python](https://www.python.org/downloads/windows/) 3.11 or newer. Tick **Add python.exe to PATH** in the installer.
+- [Git for Windows](https://git-scm.com/download/win).
+
+Open a new terminal afterwards, so that both are found. The tool's tests run on Windows for every change; a whole audit inside Claude Code has been tried on macOS only.
 
 Then open your project and ask it to "audit this repo". The plugin does not turn on the [guard](#automatic-guard), which is a separate choice. To remove it: `/plugin uninstall devops-audit@devops-repo-auditing`.
 
@@ -560,6 +567,7 @@ pyproject.toml              project metadata (no dependencies); requirements.txt
 | The report has fewer findings than expected | See the trace (`logs/…jsonl`): rejected findings are listed with the reason |
 | `Python 3.11 or newer is required` | Create the virtual environment with a newer Python, e.g. `python3.13 -m venv …` |
 | `devops-audit: command not found` | Run the `export PATH=…` line from the [quick start](#quick-start) in this terminal |
+| `needs Python 3.11 or newer, and none was found` on Windows | Install Python from python.org with **Add python.exe to PATH** ticked, then open a new terminal |
 | The guard blocked something harmless | Look at the named file, then repeat the command with `DEVOPS_AUDIT_GUARD=off` in front of it, and please report it |
 | The guard does nothing in one repository | Run `devops-audit guard status` inside it: a repository with its own `core.hooksPath` switches the guard off |
 

@@ -542,6 +542,22 @@ def _is_iso_date(value: str) -> bool:
     return True
 
 
+def _program(name: str) -> str:
+    """The program to start for ``name``; on Windows its full path, found on PATH only.
+
+    Windows looks in the current folder before PATH, and that is often the repository being
+    audited: a git.exe committed to it would run. shutil.which looks there too.
+    """
+    if sys.platform != "win32" or Path(name).name != name:
+        return name
+    file_name = name if Path(name).suffix else f"{name}.exe"
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(folder.strip('"')) / file_name
+        if candidate.is_absolute() and candidate.is_file():
+            return str(candidate)
+    raise FileNotFoundError(name)
+
+
 def _run_git(
     args: list[str],
     action: str,
@@ -554,7 +570,7 @@ def _run_git(
     deadline = time.monotonic() + timeout
     try:
         process = subprocess.Popen(
-            args,
+            [_program(args[0]), *args[1:]],
             env=environment if environment is not None else git_environment(),
             stdin=subprocess.DEVNULL,
             # No pipe unless the output is needed: a pipe inherited by a leftover
@@ -607,7 +623,7 @@ def run_program(
     """
     try:
         done = subprocess.run(
-            args,
+            [_program(args[0]), *args[1:]],
             input=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

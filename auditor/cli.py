@@ -86,7 +86,8 @@ def _guard(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _candidates(source: str) -> list:
-    text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+    # utf-8-sig, because PowerShell puts a byte order mark in front of the files it writes.
+    text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8-sig")
     data = json.loads(text)
     if isinstance(data, dict):
         data = data.get("violations")
