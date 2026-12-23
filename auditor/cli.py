@@ -1,4 +1,4 @@
-"""``devops-audit scan | verify | rules | guard``: the local commands, with no model and no API key.
+"""``devops-audit scan | baseline | verify | rules | guard``: the local commands, with no model and no API key.
 
 Exit codes: 0 completed, 1 the command failed, 2 bad input, 3 the guard found malicious code.
 """
@@ -13,13 +13,14 @@ from typing import Sequence
 
 from auditor import guard, guard_install, watch
 from auditor.redaction import redact_secrets
-from auditor.render import to_markdown, to_sarif
+from auditor.ignore import IGNORE_FILE, to_baseline
+from auditor.render import branches_to_markdown, to_comment, to_markdown, to_sarif
 from auditor.rules import load_catalog
-from auditor.scan import open_repository, scan, verify
+from auditor.scan import open_repository, read_ignores, scan, scan_branches, scan_changes, verify
 from auditor.settings import ConfigError, Settings, load_settings
 from tools import RepositoryError
 
-COMMANDS = ("scan", "verify", "rules", "guard")
+COMMANDS = ("scan", "baseline", "verify", "rules", "guard")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,12 +30,23 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     target = argparse.ArgumentParser(add_help=False)
     target.add_argument("--branch", help="scan this branch or commit without checking it out")
-    target.add_argument("--format", choices=("markdown", "json", "sarif"), default="markdown")
-    target.add_argument("--output", type=Path, help="write here instead of standard output")
+    output = argparse.ArgumentParser(add_help=False)
+    output.add_argument("--output", type=Path, help="write here instead of standard output")
 
-    scan_parser = commands.add_parser("scan", parents=[target], help="run the built-in checks")
+    scan_parser = commands.add_parser("scan", parents=[target, output], help="run the built-in checks")
     scan_parser.add_argument("path", nargs="?", type=Path, default=Path("."))
-    verify_parser = commands.add_parser("verify", parents=[target], help="check proposed findings")
+    scan_parser.add_argument("--format", choices=("markdown", "json", "sarif", "comment"), default="markdown")
+    scan_parser.add_argument("--no-ignores", action="store_true", help=f"report what {IGNORE_FILE} accepts too")
+    scope = scan_parser.add_mutually_exclusive_group()
+    scope.add_argument("--changed-from", metavar="REF", help="only problems added since REF")
+    scope.add_argument("--all-branches", action="store_true", help="malware and secret rules on every branch")
+    baseline_parser = commands.add_parser(
+        "baseline", parents=[target, output], help=f"print {IGNORE_FILE} entries that accept today's findings"
+    )
+    baseline_parser.add_argument("path", nargs="?", type=Path, default=Path("."))
+    baseline_parser.add_argument("--reason", required=True, help="why they are accepted for now")
+    verify_parser = commands.add_parser("verify", parents=[target, output], help="check proposed findings")
+    verify_parser.add_argument("--format", choices=("markdown", "json", "sarif"), default="markdown")
     verify_parser.add_argument("candidates", help="JSON file with a list of findings, or - for stdin")
     verify_parser.add_argument("--path", type=Path, default=Path("."), help="repository to check against")
     commands.add_parser("rules", help="list the rule catalog")
@@ -91,6 +103,8 @@ def main(argv: Sequence[str]) -> int:
                 print(f"{rule.id}  {rule.default_severity:8}  {rule.title}")
             return 0
         settings = load_settings()
+        if args.command == "scan" and args.all_branches and (args.branch or args.format in ("sarif", "comment")):
+            raise ValueError("--all-branches takes no --branch and writes markdown or json only.")
         candidates = _candidates(args.candidates) if args.command == "verify" else None
     except (ConfigError, OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -102,17 +116,7 @@ def main(argv: Sequence[str]) -> int:
             print(f"Error: {redact_secrets(str(exc))}", file=sys.stderr)
             return 1
     try:
-        with open_repository(args.path, settings, args.branch) as repository:
-            if candidates is None:
-                report = scan(repository, settings)
-            else:
-                report = verify(repository, settings, candidates)
-            files = sorted(repository.source.files)
-        if args.format == "markdown":
-            text = to_markdown(report)
-        else:
-            data = report if args.format == "json" else to_sarif(report, files)
-            text = json.dumps(data, indent=2) + "\n"
+        text = _run(args, settings, candidates)
         if args.output is None:
             sys.stdout.write(text)
         else:
@@ -122,3 +126,28 @@ def main(argv: Sequence[str]) -> int:
         print(f"Error: {redact_secrets(str(exc))}", file=sys.stderr)
         return 1
     return 0
+
+
+def _run(args: argparse.Namespace, settings: Settings, candidates: list | None) -> str:
+    """The text a scan, baseline or verify prints."""
+    with open_repository(args.path, settings, args.branch) as repository:
+        files = sorted(repository.source.files)
+        if args.command == "verify":
+            report = verify(repository, settings, candidates or [])
+        elif args.command == "baseline":
+            # An empty list, not None: nothing is dropped behind a limit.
+            report = scan(repository, settings, ignores=read_ignores(repository))
+            return to_baseline(report, args.reason)
+        elif args.all_branches:
+            report = scan_branches(repository, settings, not args.no_ignores)
+            return branches_to_markdown(report) if args.format == "markdown" else json.dumps(report, indent=2) + "\n"
+        elif args.changed_from:
+            report = scan_changes(repository, settings, args.changed_from, not args.no_ignores)
+        else:
+            report = scan(repository, settings, ignores=None if args.no_ignores else read_ignores(repository))
+    if args.format == "markdown":
+        return to_markdown(report)
+    if args.format == "comment":
+        return to_comment(report, settings.guard.max_comment_chars)
+    data = report if args.format == "json" else to_sarif(report, files)
+    return json.dumps(data, indent=2) + "\n"

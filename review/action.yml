@@ -1,0 +1,28 @@
+name: DevOps audit review
+description: Comments on a pull request with the problems it adds, and only those. Nothing from the repository is checked out or run.
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  token:
+    description: Token that reads the repository and writes the comment (contents read, pull-requests write).
+    default: ${{ github.token }}
+  comment-author:
+    description: Login the token comments as, to find the earlier comment again.
+    default: github-actions[bot]
+runs:
+  using: composite
+  steps:
+    - name: Report new problems
+      shell: bash
+      # Values reach the script as variables, never pasted into it.
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        HEAD_COMMIT: ${{ github.sha }}
+        REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        REPOSITORY: ${{ github.repository }}
+        PULL_REQUEST: ${{ github.event.pull_request.number }}
+        TOKEN: ${{ inputs.token }}
+        AUTHOR: ${{ inputs.comment-author }}
+      run: bash "$GITHUB_ACTION_PATH/../ci/review.sh"

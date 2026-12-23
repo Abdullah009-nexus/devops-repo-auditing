@@ -1,0 +1,44 @@
+name: False or missed finding
+description: The tool reported something that is not a problem, or missed one.
+labels: [accuracy]
+body:
+  - type: markdown
+    attributes:
+      value: Every confirmed report becomes a permanent test case. Replace real credentials and private names with made-up ones, and never attach real malware.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happened?
+      options:
+        - It reported something that is not a problem
+        - It missed a real problem
+        - The guard blocked something harmless
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      placeholder: SEC-001
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Smallest example
+      description: The file path and the few lines that show it.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is the result wrong?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `devops-audit --version`
+    validations:
+      required: true

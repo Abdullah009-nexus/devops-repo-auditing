@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from auditor.checks import AUDIT_RULE_IDS, audit_inspected_files
+from auditor.checks import AUDIT_RULE_IDS, audit_inspected_files, credential_doubt
 from auditor.rules import get_rule, load_support
 from auditor.verdict import REJECTED, UNVERIFIED, VERIFIED, Verdict
 
@@ -31,6 +31,11 @@ def check_support(
 ) -> Verdict:
     # Already matched verbatim against the detector's output by the caller.
     if rule_id in AUDIT_RULE_IDS:
+        content = repository.inspected_files().get(path)
+        if rule_id == "SEC-001" and line is not None and content is not None:
+            doubt = credential_doubt(path, content, line)
+            if doubt:
+                return Verdict(UNVERIFIED, doubt)
         return Verdict(VERIFIED)
     rule = get_rule(rule_id)
     patterns = load_support().get(rule_id, {})

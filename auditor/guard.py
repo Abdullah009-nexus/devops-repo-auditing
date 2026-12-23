@@ -13,15 +13,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from auditor.checks import audit_inspected_files, is_package_manifest, may_hold_malware
+from auditor.checks import audit_inspected_files, is_inert_sample, is_package_manifest, may_hold_malware
 from auditor.notify import notify_once
 from auditor.repository import (
     RepositoryError,
     TreeBlob,
     _run_git,
-    git_environment,
     hardened_git_config,
     parse_ls_tree,
+    read_blobs,
     run_program,
 )
 from auditor.rules import load_catalog
@@ -38,7 +38,10 @@ class Verdict:
     unread: list[str] = field(default_factory=list)
 
     def blocking(self, settings: Settings) -> bool:
-        return any(f["severity"] in settings.guard.block_severities for f in self.findings)
+        return any(
+            f["severity"] in settings.guard.block_severities and not is_inert_sample(f, self.findings)
+            for f in self.findings
+        )
 
 
 class ObjectStore:
@@ -85,41 +88,11 @@ class ObjectStore:
             return True  # no common ancestor at all
 
     def texts(self, blobs: Iterable[TreeBlob]) -> Iterator[dict[str, str]]:
-        """File contents by path, a bounded amount at a time."""
-        batch: list[TreeBlob] = []
-        size = 0
-        for blob in blobs:
-            if batch and size + (blob.size or 0) > self._settings.guard.max_batch_bytes:
-                yield self._read(batch)
-                batch, size = [], 0
-            batch.append(blob)
-            size += blob.size or 0
-        if batch:
-            yield self._read(batch)
-
-    def _read(self, blobs: list[TreeBlob]) -> dict[str, str]:
-        # One process for all files: one per file takes minutes on a large repository.
-        status, output = run_program(
-            [*self._base, "cat-file", "--batch"],
-            self._settings.guard.timeout_seconds,
-            stdin="".join(f"{blob.object_id}\n" for blob in blobs).encode("ascii"),
-            environment=git_environment(),
-        )
-        if status != 0:
-            raise RepositoryError(f"git cat-file exited with status {status}")
-        texts: dict[str, str] = {}
-        position = 0
-        for blob in blobs:
-            end = output.index(b"\n", position)
-            header = output[position:end].split()
-            if len(header) != 3:
-                raise RepositoryError(f"git object {blob.object_id} is missing")
-            start = end + 1
-            position = start + int(header[2]) + 1
-            text = _text(output[start : position - 1])
-            if text is not None:
-                texts[blob.path] = text
-        return texts
+        """File contents by path, a bounded amount at a time; binary files are left out."""
+        guard = self._settings.guard
+        for batch in read_blobs(self._base, blobs, guard.timeout_seconds, guard.max_batch_bytes):
+            texts = {path: _text(data) for path, data in batch.items()}
+            yield {path: text for path, text in texts.items() if text is not None}
 
 
 def _text(data: bytes) -> str | None:

@@ -25,6 +25,7 @@ python agent.py --repo https://github.com/owner/repository --output report.json
 - [Configuration](#configuration)
 - [Safety](#safety)
 - [Testing and evaluation](#testing-and-evaluation)
+- [Accuracy on real repositories](#accuracy-on-real-repositories)
 - [Project structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
 - [Assignment requirement map](#assignment-requirement-map)
@@ -237,9 +238,36 @@ devops-audit scan . --branch some-branch     # another branch, without checking 
 devops-audit scan . --format sarif --output audit.sarif
 devops-audit verify findings.json --path .   # check findings proposed by an assistant
 devops-audit rules                           # the rule catalog
+devops-audit scan . --changed-from main      # only problems added since you left main
+devops-audit scan . --all-branches           # malware and secret rules on every branch
 ```
 
 A scan reads one branch at one commit. It follows `.gitignore`, except for editor task and settings files, which can run even when ignored. It does not look at git history or ignored folders such as `node_modules`. Rules that need judgement are listed in the report as **not checked**.
+
+**Accept a finding.** Put it in `.devops-audit.toml` with a reason. It stays in the report under "Ignored", so nothing is hidden silently. Malware rules cannot be accepted.
+
+```toml
+[[ignore]]
+rule = "CI-008"
+file = ".github/workflows/release.yml"   # optional, a path or pattern
+reason = "The action is our own repository"
+```
+
+For an older project, `devops-audit baseline . --reason "Known on 1 May, being fixed" > .devops-audit.toml` accepts today's findings, so only new ones show up.
+
+**Comment on pull requests.** This action lists only the problems a pull request adds, in one comment that it keeps up to date. It never fails the build. Accepted findings are read from the target branch, so a change cannot excuse itself.
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Abdullah009-nexus/devops-repo-auditing/review@<full commit SHA>
+```
+
+Pull requests from forks get a read-only token, so there the report appears in the job summary instead.
 
 **Use it as a skill.** Install the command above, then copy the `skills/devops-audit` folder to where your assistant looks for skills, and ask it to "audit this repo":
 
@@ -388,6 +416,21 @@ python -m eval.run --live                   # the real agent on every eval case 
 
 ---
 
+## Accuracy on real repositories
+
+The model-free `scan` was run on public repositories and each **verified** finding was judged by reading the cited line. After each round the mistakes were fixed, and the next round used repositories not seen before.
+
+| Round | Repositories | Verified findings | Correct |
+|---|---|---|---|
+| 1, new to the tool | 20 | 43 | 58% |
+| 2, new to the tool | 24 | 19 | 74% |
+| 3, new to the tool | 23 | 61 | 46% |
+| 4, new to the tool | 24 | 40 | 80% |
+
+The score depends heavily on the repositories: in round 3 one project caused 12 of the 33 mistakes. The goal of 90% is **not reached yet**. "Correct" means that the line really breaks the rule; a maintainer may still have good reasons for it. Problems the scan missed were not counted, and the judgements were not checked independently. Please report wrong findings with the *False or missed finding* issue form.
+
+---
+
 ## Example output
 
 [`sample_report.json`](sample_report.json) is the unedited result of running the agent on `https://github.com/gotcha/ipdb` with a tool-calling model: 6 model turns, 15 tool calls, 2 low-severity findings (an incomplete `.gitignore` and bare `except:` clauses). A repeatable local check on labelled repositories is `python -m eval.run --live`; in one live run on 8 of the 18 evaluation cases the agent found every labelled defect with no false positives on the four healthy repositories. That is a small synthetic sample, not a measure of accuracy on unseen repositories.
@@ -402,7 +445,8 @@ tools.py                    inspection tools, schemas, dispatcher
 auditor/                    agent package (loop, LLM client, findings, rules, checks, repository, redaction, settings, trace, report)
 auditor/config/             defaults.toml, rules.toml
 auditor/guard*.py, watch.py  automatic guard, its installer and the daily watch; auditor/hooks/
-action.yml                  the guard as a GitHub Action
+action.yml, review/, ci/    GitHub Actions: the guard, and comments on pull requests
+CHANGELOG.md                what changed in each version
 auditor/prompts/            system, finalize, start and nudge prompts
 eval/                       evaluation harness and labelled cases (A/B/C)
 tests/                      unit, integration and guard tests; fixtures/

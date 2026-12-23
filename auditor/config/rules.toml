@@ -710,6 +710,7 @@ quoted_literal_min_length = 5
 prose_globs = ["*.json"]
 # Inner text of a quoted literal that is not a real secret.
 literal_skip_patterns = [
+    '^\[REDACTED\]',
     '^(.)\1{3,}$',
     '^\{\{.*\}\}$',
     '^\$',
@@ -717,8 +718,27 @@ literal_skip_patterns = [
     '(?i)^(?:process\.env|config\.|settings\.|os\.|env\.|self\.)',
 ]
 
+# A hit is verified only if its value looks like a real credential; otherwise it is listed
+# as unverified, because "token" and "key" are ordinary words in code.
+[detectors.credential_confidence]
+# A letter, a digit and no spaces, at least this long.
+password_key_pattern = '(?i)pass(?:word|wd|phrase)?$|pwd$'
+password_min_length = 8
+other_min_length = 16
+# An upper-case setting that ends in PASSWORD holds one, even if the value has no digit.
+setting_key_pattern = '^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$'
+# Paths, lookups and shell expressions point at a value; they are not one.
+reference_pattern = '^(?:/|\./|~/|\$|<|:|[\w.-]+\()|[$#]\{'
+doubtful_markers = ["example", "fake", "dummy", "placeholder", "xxxx", "changeme", "change_me", "change-me", "changethis", "changeit", "your_", "your-"]
+
 [detectors.secret_token]
 # A line mentioning one of these is a documented fake, not a leak.
+# A private key header counts only with key material after it, within this many lines:
+# programs that write or parse keys contain the header alone.
+# A line that is nothing but base64 (quotes and a line break in a string aside), or a header
+# such as Proc-Type.
+key_body_pattern = '''(?m)^[ \t]*(?:\\n)?["']?[ \t]*(?:[A-Za-z0-9+/]{4,}={0,2}(?=[ \t]*(?:\\n|["',+\\]|-----|$))|Proc-Type:|DEK-Info:)'''
+key_body_lines = 3
 fake_markers = ["example", "fake", "dummy", "not-a-secret", "placeholder", "xxxx"]
 
 [detectors.secret_file]
@@ -726,7 +746,7 @@ path_globs = [".env", ".env.*", "*.env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed2
 safe_suffixes = [".example", ".sample", ".template", ".dist", ".tpl", ".defaults"]
 # A dot-separated part of an env file name that marks a template or a non-secret
 # profile (.env.test, example.env).
-safe_env_parts = ["example", "sample", "template", "dist", "test", "development", "defaults"]
+safe_env_parts = ["example", "sample", "template", "dist", "test", "development", "defaults", "demo"]
 env_globs = [".env", ".env.*", "*.env"]
 # Only reported when the file was read and the pattern matches a literal value.
 content_patterns = { ".npmrc" = '_authToken[ \t]*=[ \t]*(?!\$\{|[ \t]|$)\S{8,}', ".pypirc" = '(?im)^[ \t]*password[ \t]*[:=][ \t]*(?!\$\{|[ \t]|$)\S{8,}' }
@@ -786,7 +806,8 @@ expression_pattern = '''(?ix)
 
 [detectors.unpinned_action]
 uses_pattern = '''^[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*["']?(?P<ref>[^\s"'#]+)'''
-local_prefixes = ["./", "docker://"]
+# "$/" is this repository, like "./"; "*name" is a YAML alias whose target is elsewhere.
+local_prefixes = ["./", "$/", "docker://", "*"]
 branch_refs = ["main", "master", "develop", "dev"]
 
 [detectors.generated_files]
@@ -794,10 +815,17 @@ directory_globs = ["__pycache__", "node_modules", "*.egg-info", ".pytest_cache"]
 # build/ and dist/ also hold hand-written sources in many projects: they count only
 # at the repository root and only for files that look like build output.
 top_level_directories = ["build", "dist"]
+# Many projects keep their own build scripts here, so a script alone proves nothing.
+script_directory = "build"
+script_suffix = ".js"
 artefact_suffixes = [".js", ".map", ".whl", ".tar.gz", ".class", ".jar", ".o", ".so", ".exe", ".pyc", ".egg"]
 file_globs = ["*.pyc", ".DS_Store", "Thumbs.db", "*.log", "coverage.xml", ".coverage"]
 
 [detectors.absolute_path]
+# Paths in comments document something; they do not break another machine.
+comment_pattern = '^[ \t]*(?:#|//|/?\*|--)'
+# Rust keeps tests below this line of a source file.
+inline_tests_pattern = '^[ \t]*#\[cfg\(test\)\]'
 patterns = [
     # One or two backslashes: source code usually writes Windows paths escaped ("C:\\Users\\x").
     '(?<![A-Za-z0-9])[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)(?P<user>[A-Za-z0-9._-]+)(?:\\{1,2}|/)',
@@ -809,9 +837,10 @@ ignored_users = [
     "runner", "vsts", "user", "username", "youruser", "you", "me", "name", "ubuntu", "node", "app",
     "appuser", "www-data", "public", "default", "shared", "circleci", "jenkins", "travis", "buildkite",
     "docker", "all users", "vscode", "codespace", "gitpod", "jovyan", "vagrant", "ec2-user", "centos",
-    "debian", "alice", "bob", "john", "jane", "foo", "bar", "example",
+    "debian", "alice", "bob", "john", "jane", "foo", "bar", "example", "developer", "build", "builder", "test", "foobar",
 ]
-skip_globs = ["*.md", "*.markdown", "*.rst", "test_*", "*_test.*"]
+# Compose files and Dockerfiles name paths inside a container.
+skip_globs = ["*.md", "*.markdown", "*.rst", "*.svg", "*compose*.yml", "*compose*.yaml", "dockerfile*", "*.dockerfile", "*.spec.*", "*_spec.*", "*.test.*", "test_*", "*_test.*"]
 skip_prefixes = ["docs/", "doc/"]
 # Test code names machines on purpose; matched against every directory of the path.
 skip_directories = ["tests", "test", "spec", "__tests__"]
@@ -863,11 +892,25 @@ lint_config_globs = [
     ".flake8", "*/.flake8", "ruff.toml", "*/ruff.toml", ".ruff.toml", ".pylintrc", "*/.pylintrc",
     ".eslintrc*", "*/.eslintrc*", "eslint.config.*", "*/eslint.config.*", ".prettierrc*", "*/.prettierrc*",
     "biome.json", "*/biome.json", ".pre-commit-config.yaml", ".golangci.*", ".rubocop.yml",
+    ".standard.yml", ".oxlintrc.json", "*/.oxlintrc.json", ".stylelintrc*", ".swift-format", ".scalafmt.conf", ".editorconfig-checker*",
+    "rustfmt.toml", ".rustfmt.toml", ".clang-format", ".clang-tidy", "*checkstyle*.xml", "pint.json",
+    "phpcs.xml*", ".phpcs.xml*", ".php-cs-fixer*", "phpstan.neon*", ".swiftlint.yml", "detekt.yml",
 ]
 # A linter can also be configured inside a manifest or run straight from CI.
-lint_manifest_globs = ["pyproject.toml", "*/pyproject.toml", "setup.cfg", "tox.ini", "package.json", "*/package.json"]
-lint_manifest_pattern = '(?i)\[(?:tool[.:])?(?:ruff|black|isort|flake8|pylint|mypy)\b|"(?:eslint|prettier|@biomejs/biome)[^"]*"[ \t]*:'
-lint_command_pattern = '(?i)\b(?:ruff|flake8|pylint|black|isort|mypy|eslint|prettier|biome|golangci-lint|rubocop|clippy|ktlint|phpcs)\b'
+lint_manifest_globs = ["pyproject.toml", "*/pyproject.toml", "setup.cfg", "tox.ini", "package.json", "*/package.json",
+    "pom.xml", "*/pom.xml", "build.gradle", "*/build.gradle", "build.gradle.kts", "*/build.gradle.kts", "composer.json", "gemfile"]
+lint_manifest_pattern = '(?i)\[(?:tool[.:])?(?:ruff|black|isort|flake8|pylint|mypy)\b|"(?:eslint|prettier|@biomejs/biome|oxlint|standard|xo|lint)[^"]*"[ \t]*:|\b(?:checkstyle|spotless|javaformat|ktlint|detekt|spotbugs|rubocop|standardrb|php-cs-fixer|php_codesniffer|phpstan)\b|"laravel/pint"'
+lint_command_globs = ["makefile", "justfile", "taskfile.y*ml", "tox.ini", "noxfile.py", "setup.py", "*requirements*.txt"]
+lint_command_pattern = '(?i)\b(?:ruff|flake8|pylint|black|isort|mypy|eslint|prettier|biome|golangci-lint|rubocop|clippy|rustfmt|gofmt|golint|ktlint|phpcs|cargo[ \t]+fmt|go[ \t]+vet)\b'
+
+# Signs that a missing lockfile is a decision and not an oversight.
+[absence.lockfile_optional]
+npm_setting = '(?m)^[ \t]*package-lock[ \t]*=[ \t]*false'
+# A package others install: its lockfile would not be used by them.
+published_npm_keys = ["files", "exports", "publishConfig"]
+go_dependency = '(?m)^[ \t]*require\b'
+gem_glob = "*.gemspec"
+composer_application_type = "project"
 
 # Lockfiles each manifest accepts, in its own directory or a parent (workspaces).
 [absence.lockfiles]
@@ -891,7 +934,7 @@ require = '\A[^\n]*\$\{\{[ \t]*github\.(?:head_ref\b|event\.(?![\w.*\[\]]*\.(?:n
 
 [support.CI-008]
 # A uses: line with no ref, or one that follows a branch. Tags and SHAs are pinned.
-require = '''\A[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*["']?(?!\./|docker://)(?:[^\s"'#@]+(?=["'\s#]|\Z)|[^\s"'#]+@(?:main|master|develop|dev)(?=["'\s#]|\Z))'''
+require = '''\A[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*["']?(?!\./|\$/|\*|docker://)(?:[^\s"'#@]+(?=["'\s#]|\Z)|[^\s"'#]+@(?:main|master|develop|dev)(?=["'\s#]|\Z))'''
 
 [support.BLD-003]
 # A FROM that is untagged or :latest (not scratch, a digest or a variable), or a download.
@@ -951,6 +994,17 @@ install_scripts = ["preinstall", "install", "postinstall", "prepare"]
 download_pattern = '(?i)\b(?:curl|wget)\b[^|]*\|[ \t]*(?:sudo[ \t]+)?(?:(?:ba|z)?sh|node)\b'
 
 [scan]
+# Code written to be read or to feed a test. Credentials, keys and paths there are usually
+# made up, so such findings are listed as unverified.
+sample_globs = [
+    "*test/*", "*tests/*", "*testdata/*", "*fixture/*", "*fixtures/*", "examples/*", "*/examples/*", "_examples/*", "*/_examples/*", "example/*",
+    "samples/*", "*/samples/*", "*.sample.*", "*.example.*", "docs/*", "*/docs/*", "docs_src/*", "doctests/*", "benchmark*/*", "*/benchmark*/*",
+    "integration/*", "*/integration/*", "t/*", "e2e/*", "*/e2e/*",
+]
+softened_rules = ["SEC-", "CFG-001", "HYG-004"]
+# Databases started for one CI job get throwaway passwords. Real provider tokens there are
+# still found by their format (SEC-002).
+ci_password_rule = "SEC-001"
 # Untracked files that are scanned even when .gitignore hides them: they can still run.
 always_include = [".vscode/tasks.json", "*/.vscode/tasks.json", ".vscode/settings.json", "*/.vscode/settings.json"]
 # Skipped in a folder that is not a git repository and so has no ignore rules to follow.
