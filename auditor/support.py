@@ -15,10 +15,11 @@ from auditor.rules import get_rule, load_support
 from auditor.verdict import REJECTED, UNVERIFIED, VERIFIED, Verdict
 
 
-def _detector_hits(repository: Any, rule_id: str, path: str) -> list[dict[str, Any]]:
+def _detector_hits(repository: Any, rule_id: str, path: str, paths: list[str]) -> list[dict[str, Any]]:
     files = repository.inspected_files()
     content = {path: files[path]} if path in files else {}
-    return audit_inspected_files(content, [path], [rule_id])["findings"]  # type: ignore[return-value]
+    findings = audit_inspected_files(content, paths, [rule_id])["findings"]
+    return [finding for finding in findings if finding["file"] == path]  # type: ignore[index, union-attr]
 
 
 def _squash(text: str) -> str:
@@ -33,9 +34,18 @@ def check_support(
         return Verdict(VERIFIED)
     rule = get_rule(rule_id)
     patterns = load_support().get(rule_id, {})
-    hits = _detector_hits(repository, rule_id, path) if rule.detector else []
-    if any(hit["line"] == line or hit["line"] is None for hit in hits):
-        return Verdict(VERIFIED)
+    hits = []
+    if rule.detector:
+        paths = sorted(repository.source.files) if patterns.get("needs_tree") else [path]
+        hits = _detector_hits(repository, rule_id, path, paths)
+    only = patterns.get("detector_only", False)
+    for hit in hits:
+        if hit["line"] == line or hit["line"] is None:
+            # A detector-only rule may sit on an enormous line; keep its shortened form.
+            return Verdict(VERIFIED, evidence=hit["evidence"] if only else None)
+    if only:
+        where = f" It was found at line {hits[0]['line']}." if hits else ""
+        return Verdict(REJECTED, f"the {rule_id} detector finds nothing on that line of {path}.{where}")
     if line is None:
         if "require" in patterns:
             return Verdict(REJECTED, f"{rule_id} is about a particular line; give its number.")

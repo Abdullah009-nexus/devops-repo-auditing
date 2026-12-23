@@ -611,6 +611,46 @@ detector = ""
 # still confirmed by the model. All path globs are matched against the casefolded
 # base name unless the key says otherwise.
 
+[[rules]]
+id = "MAL-001"
+category = "security"
+default_severity = "high"
+title = 'Editor task runs automatically when the folder is opened'
+evidence = 'The runOn: folderOpen line in a .vscode task file, or the setting that allows automatic tasks'
+recommendation = 'Remove the automatic trigger and check what the command runs before opening the folder again.'
+acceptable_alternatives = ['tasks the user starts by hand']
+detector = "autorun_task"
+
+[[rules]]
+id = "MAL-002"
+category = "security"
+default_severity = "critical"
+title = 'Script disguised as a font or image file'
+evidence = 'A font or image file that contains program code instead of binary data'
+recommendation = 'Do not run it. Delete the file, find what launches it and rotate any credential on machines that ran it.'
+acceptable_alternatives = ['real binary assets', 'text placeholders without code']
+detector = "disguised_script"
+
+[[rules]]
+id = "MAL-003"
+category = "security"
+default_severity = "critical"
+title = 'Code hidden off-screen behind a long run of spaces'
+evidence = 'The line where code resumes after whitespace wide enough to push it out of view'
+recommendation = 'Do not run the project. Remove the hidden code, check the history for who added it and rotate credentials.'
+acceptable_alternatives = ['column alignment of ordinary width']
+detector = "hidden_code"
+
+[[rules]]
+id = "MAL-004"
+category = "security"
+default_severity = "critical"
+title = 'Package script runs a disguised or downloaded payload'
+evidence = 'The package.json script that runs a non-code file with node, or pipes a download to a shell at install'
+recommendation = 'Remove the command and the file it runs, then rotate credentials on machines that ran the script.'
+acceptable_alternatives = ['node running a .js, .cjs, .mjs or .ts file']
+detector = "script_dropper"
+
 [audit]
 # These rules must be reported with the exact file, line and evidence a detector
 # produced; the other detectors are hints the model may confirm or discard.
@@ -870,3 +910,42 @@ proof = '(?i)\A(?![ \t]*(?:#|//))[^\n]*(?:\bverify[ \t]*=[ \t]*False\b|rejectUna
 
 [support.CI-006]
 proof = '(?i)\A[ \t]*(?:-[ \t]+)?if[ \t]*:[ \t]*(?:\$\{\{[ \t]*)?false\b'
+
+# Malware rules are verified only by their detector: without a hit the claim is rejected.
+# needs_tree: the detector looks at which other files exist.
+[support.MAL-001]
+detector_only = true
+
+[support.MAL-002]
+detector_only = true
+
+[support.MAL-003]
+detector_only = true
+
+[support.MAL-004]
+detector_only = true
+needs_tree = true
+
+[detectors.autorun_task]
+directory = ".vscode/"
+file_names = ["tasks.json", "settings.json"]
+pattern = '"runOn"[ \t]*:[ \t]*"folderOpen"|"task\.allowAutomaticTasks"[ \t]*:[ \t]*"on"'
+
+[detectors.disguised_script]
+file_globs = ["*.woff", "*.woff2", "*.ttf", "*.eot", "*.otf", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.ico"]
+code_pattern = '\brequire[ \t]*\(|\beval[ \t]*\(|\bfunction\b[ \t]*[\w$]*[ \t]*\(|=>[ \t]*\{|\bchild_process\b'
+
+[detectors.hidden_code]
+file_globs = ["*.js", "*.mjs", "*.cjs", "*.jsx", "*.ts", "*.mts", "*.cts", "*.tsx", "*.py", "*.rb", "*.php", "*.sh", "init"]
+# Text, then a gap no editor shows, then something that starts a statement.
+pattern = '\S(?P<gap>[ \t]{150,})(?=(?:var|let|const|global|eval|require|import|function|async)\b|[(;!]|[A-Za-z_$][\w$]*[ \t]*[\[.=(])'
+# Characters of evidence kept on each side of the gap.
+context_chars = 80
+
+[detectors.script_dropper]
+manifest = "package.json"
+# node run on a file as a command of its own, with what follows it.
+node_pattern = '(?:\A|&&|\|\||;)[ \t]*node[ \t]+(?P<target>[^\s;&|-][^\s;&|]*)(?P<chained>[ \t]*(?:&&|;))?'
+disguised_suffixes = [".woff", ".woff2", ".ttf", ".eot", ".otf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".txt", ".dat", ".md"]
+install_scripts = ["preinstall", "install", "postinstall", "prepare"]
+download_pattern = '(?i)\b(?:curl|wget)\b[^|]*\|[ \t]*(?:sudo[ \t]+)?(?:(?:ba|z)?sh|node)\b'
