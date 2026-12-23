@@ -843,7 +843,7 @@ lint_command_pattern = '(?i)\b(?:ruff|flake8|pylint|black|isort|mypy|eslint|pret
 #   proof:   with a match it is verified; without one it stays unverified.
 # Rules with a detector are also verified by a detector hit on the cited line.
 [support.CI-004]
-require = '(?i)\A[^\n]*(?:continue-on-error|\|\||--exit-zero|\bexit[ \t]+0\b)'
+require = '(?i)\A[^\n]*(?:continue-on-error(?![ \t]*:[ \t]*false)|\|\||--exit-zero|\bexit[ \t]+0\b)'
 
 [support.CI-007]
 # An expression other than a number, SHA, login or id, which outsiders cannot write text into.
@@ -855,7 +855,7 @@ require = '''\A[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*["']?(?!\./|docker://)(?:[^\s"
 
 [support.BLD-003]
 # A FROM that is untagged or :latest (not scratch, a digest or a variable), or a download.
-require = '(?i)\A[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!scratch\b)(?![^\s]*[@$])(?:[^\s:]+(?=\s|\Z)|\S+:latest\b)|\A[^\n]*\b(?:curl|wget)\b'
+require = '(?i)\A[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!--)(?!scratch\b)(?![^\s]*[@$])(?:[^\s:]+(?=\s|\Z)|\S+:latest\b)|\A[^\n]*\b(?:curl|wget)\b'
 
 [support.CFG-001]
 require = '\A[^\n]*(?:/home/|/Users/|[A-Za-z]:(?:\\{1,2}|/)Users)'

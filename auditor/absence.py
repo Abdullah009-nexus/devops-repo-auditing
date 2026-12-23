@@ -78,12 +78,13 @@ def _lockfile(repository: Any, paths: list[str], file: str | None) -> Verdict:
 
 def _tests(repository: Any, paths: list[str], file: str | None) -> Verdict:
     name_globs = load_absence()["test_name_globs"]
-    found = _matching(paths, "test_globs") or [
-        p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in name_globs)
+    # Only source files can be tests: a README or data file under tests/ is not one.
+    sources = _matching(paths, "source_globs")
+    found = _matching(sources, "test_globs") or [
+        p for p in sources if any(fnmatch.fnmatchcase(p, g) for g in name_globs)
     ]
     if found:
         return _found("a test file", found)
-    sources = _matching(paths, "source_globs")
     if not sources:
         return Verdict(REJECTED, "the repository has no source files to test; drop this finding.")
     inline = _matching(paths, "inline_test_globs")

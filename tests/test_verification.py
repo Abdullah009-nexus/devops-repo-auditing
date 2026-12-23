@@ -33,6 +33,26 @@ class FormerlyAcceptedClaimTests(unittest.TestCase):
         self.assertEqual(verdict("h06"), VERIFIED)
 
 
+def judged(files: dict[str, str], rule: str, **claim) -> str:
+    repo = {"files": {path: text.split("\n") for path, text in files.items()}, "authors": ["a"]}
+    return judge(repo, {"id": "t", "rule": rule, **claim})[0]
+
+
+class EdgeCaseTests(unittest.TestCase):
+    def test_a_readme_or_data_file_under_tests_is_not_a_test(self):
+        files = {"app.py": "x = 1", "tests/README.md": "soon", "tests/data.json": "{}"}
+        self.assertEqual(judged(files, "TST-001"), VERIFIED)
+
+    def test_a_platform_flag_does_not_make_a_tagged_image_untagged(self):
+        files = {"Dockerfile": "FROM --platform=linux/amd64 python:3.12"}
+        self.assertEqual(judged(files, "BLD-003", file="Dockerfile", at="FROM"), REJECTED)
+
+    def test_continue_on_error_false_is_not_a_broken_gate(self):
+        files = {".github/workflows/ci.yml": "      continue-on-error: false"}
+        claim = dict(file=".github/workflows/ci.yml", at="continue")
+        self.assertEqual(judged(files, "CI-004", **claim), REJECTED)
+
+
 class LabelledClaimTests(unittest.TestCase):
     def test_no_false_claim_is_verified_and_no_true_claim_rejected(self):
         for split in SPLITS:
