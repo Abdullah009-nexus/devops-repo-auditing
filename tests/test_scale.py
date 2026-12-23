@@ -196,6 +196,14 @@ class ConfidenceTests(RepositoryCase):
         with open_repository(self.root, self.settings) as repository:
             self.assertNotIn(("DEP-002", None), self.names(scan(repository, self.settings)))
 
+    def test_a_file_named_just_test_counts_as_a_test(self):
+        for name in ("test.js", "shop/tests.py"):
+            with self.subTest(name=name):
+                self.commit(**{name: "check()\n"})
+                with open_repository(self.root, self.settings) as repository:
+                    self.assertNotIn(("TST-001", None), self.names(scan(repository, self.settings)))
+                git(self.root, "rm", "-q", name)
+
     def test_paths_in_comments_and_rust_tests_are_not_machine_paths(self):
         code = '/// at /home/andrew/x\nfn a() {}\n#[cfg(test)]\nmod t { const R: &str = "/home/andrew/x"; }\n'
         self.assertEqual(audit_inspected_files({"src/a.rs": code}, None, ["CFG-001"])["findings"], [])

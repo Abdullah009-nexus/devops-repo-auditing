@@ -875,7 +875,7 @@ source_globs = [
 ]
 test_globs = [
     "tests/*", "*/tests/*", "test/*", "*/test/*", "__tests__/*", "*/__tests__/*", "spec/*", "*/spec/*",
-    "test_*", "*/test_*", "*_test.*", "*.test.*", "*_spec.*", "*.spec.*",
+    "test.*", "*/test.*", "tests.*", "*/tests.*", "test_*", "*/test_*", "*_test.*", "*.test.*", "*_spec.*", "*.spec.*",
 ]
 # Matched case-sensitively, so LatestNews.java is not taken for a test.
 test_name_globs = ["*Test.java", "*Tests.java", "*Test.kt", "*Tests.cs", "*Test.php", "*Tests.swift"]

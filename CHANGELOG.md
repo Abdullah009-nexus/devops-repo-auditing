@@ -8,6 +8,9 @@ Versions follow [Semantic Versioning](https://semver.org). A rule that starts re
 - **Claude Code plugin**: one command installs the skill together with the tool, so nothing else has to be set up.
 - The skill can report only what a branch adds, and says how to treat accepted findings.
 
+### Fixed
+- A test file named just `test.js` or `tests.py` was not recognised, so tests were reported as missing.
+
 ## 0.2.0
 
 ### Added
