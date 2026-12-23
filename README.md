@@ -20,6 +20,7 @@ python agent.py --repo https://github.com/owner/repository --output report.json
 - [What it checks](#what-it-checks)
 - [Avoiding false positives](#avoiding-false-positives)
 - [Local scan and assistant skill](#local-scan-and-assistant-skill)
+- [Automatic guard](#automatic-guard)
 - [Verification](#verification)
 - [Configuration](#configuration)
 - [Safety](#safety)
@@ -252,6 +253,55 @@ The skill has been tried in Claude Code only; the Cursor and Codex folders come 
 
 ---
 
+## Automatic guard
+
+The guard looks for injected malware **without being asked**. It needs no model and no API key, and it reads git objects, so nothing it checks is run or written to your folder.
+
+```bash
+devops-audit guard install      # turn it on for every repository of your user
+devops-audit guard status       # what is on, and the last daily report
+devops-audit guard watch        # run the daily watch now
+devops-audit guard uninstall    # turn it all off
+```
+
+| When | What happens to an infected change |
+|---|---|
+| `git clone`, `git pull`, `git fetch` | Stopped **before any file is created or changed** |
+| `git push` | Refused, nothing leaves your machine |
+| Branch switch, or a pull by address (`git pull <url>`) | Warning only: the files are already written |
+| Pull request | The check fails (see below) |
+| Every day | All branches of every repository you own on GitHub are checked, and force-pushes to a main branch are reported |
+
+Critical findings block. An editor task that runs on folder open only warns, because honest projects use one too. Only what a change *adds* counts, so a problem you already know about does not stop every later pull.
+
+`guard install` sets git's global `core.hooksPath` and, on macOS, a daily launchd job. It then tries a harmless imitation to prove that your version of git really stops a clone, a pull and a push. A repository's own `.git/hooks` keep working. The daily watch uses the login of the [GitHub CLI](https://cli.github.com) and stores no token.
+
+**False alarm?** Look at the named file, then repeat the command with `DEVOPS_AUDIT_GUARD=off` in front of it.
+
+**Block merges on GitHub.** Add `.github/workflows/guard.yml`, then make **Malware guard** a required status check in the branch ruleset:
+
+```yaml
+on: { pull_request: , push: { branches: [main] } }
+permissions: { contents: read }
+jobs:
+  guard:
+    name: Malware guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Abdullah009-nexus/devops-repo-auditing@<full commit SHA>
+```
+
+**Limits**
+
+- It knows patterns, so a new disguise can pass. A quiet guard is not proof that code is safe.
+- It checks the newest commit of each branch, not every commit in between.
+- A repository that sets its own `core.hooksPath` (Husky does) switches the local guard off there; `guard status` says so when run inside it.
+- If the checker cannot run, git continues and prints `NOT CHECKED`.
+- Someone who can change a repository's workflows can remove the merge check. The daily watch is independent of them.
+- Tried on macOS and Linux. The daily job is automatic on macOS only; on Linux the installer prints a `cron` line. Windows is not supported yet.
+
+---
+
 ## Verification
 
 A real quote is not proof that a claim is true, so every finding is also checked against the repository:
@@ -299,6 +349,7 @@ Precedence: environment variable > `--config` file > defaults. Every value is ty
 | `[context]` | How many recent tool results stay in full, total context budget |
 | `[trace]` | Trace on/off, directory, string cap |
 | `[llm]` | Default base URL, timeout, temperature, retries and backoff |
+| `[guard]` | What blocks, size limits, notifications, time of the daily watch |
 | `[eval]` | Line tolerance for the evaluation harness |
 
 The rule catalog, detector patterns, false-positive guards and redaction rules live in [`auditor/config/rules.toml`](auditor/config/rules.toml). They are deliberately **not** overridable by `--config`, so a user file can't weaken secret redaction.
@@ -350,6 +401,8 @@ agent.py                    CLI entry point
 tools.py                    inspection tools, schemas, dispatcher
 auditor/                    agent package (loop, LLM client, findings, rules, checks, repository, redaction, settings, trace, report)
 auditor/config/             defaults.toml, rules.toml
+auditor/guard*.py, watch.py  automatic guard, its installer and the daily watch; auditor/hooks/
+action.yml                  the guard as a GitHub Action
 auditor/prompts/            system, finalize, start and nudge prompts
 eval/                       evaluation harness and labelled cases (A/B/C)
 tests/                      unit, integration and guard tests; fixtures/
