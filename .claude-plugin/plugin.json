@@ -1,0 +1,10 @@
+{
+  "name": "devops-audit",
+  "version": "0.2.1",
+  "description": "Audits a repository for DevOps, CI, security and hidden-malware problems, and checks every finding against the files.",
+  "author": { "name": "Abdullah009-nexus" },
+  "homepage": "https://github.com/Abdullah009-nexus/devops-repo-auditing",
+  "repository": "https://github.com/Abdullah009-nexus/devops-repo-auditing",
+  "license": "MIT",
+  "keywords": ["devops", "security", "audit", "ci", "malware"]
+}
