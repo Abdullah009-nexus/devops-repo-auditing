@@ -19,6 +19,7 @@ python agent.py --repo https://github.com/owner/repository --output report.json
 - [Architecture](#architecture)
 - [What it checks](#what-it-checks)
 - [Avoiding false positives](#avoiding-false-positives)
+- [Local scan and assistant skill](#local-scan-and-assistant-skill)
 - [Verification](#verification)
 - [Configuration](#configuration)
 - [Safety](#safety)
@@ -140,9 +141,9 @@ A run takes roughly 30–90 seconds: each model turn can take several seconds, a
 
 1. **Validate** the URL (GitHub owner/name rules) and the output path.
 2. **Open the repository read-only.** A hardened shallow `git clone --no-checkout` is the default: files are listed with `git ls-tree` and read with `git cat-file`, so nothing is ever checked out or executed. If git is missing or the clone fails, it falls back to the GitHub API.
-3. **Start the loop.** The system prompt gives the scope, an investigation order, the evidence rules, a "do not report" list, the severity rubric and the **44-rule catalog**. Repository content is framed as untrusted data.
+3. **Start the loop.** The system prompt gives the scope, an investigation order, the evidence rules, a "do not report" list, the severity rubric and the **48-rule catalog**. Repository content is framed as untrusted data.
 4. **The LLM calls tools.** Each call is validated, executed, size-capped and **secret-redacted**, and the result goes back to the model. Old tool results are compacted so long audits fit the context window.
-5. **Deterministic checks are a tool too.** `audit_inspected_files` runs 11 conservative detectors on the files already read and returns candidate findings with exact evidence. The model decides which to confirm.
+5. **Deterministic checks are a tool too.** `audit_inspected_files` runs 15 conservative detectors on the files already read and returns candidate findings with exact evidence. The model decides which to confirm.
 6. **Findings are reported one by one** with `report_finding`. Each is checked immediately and rejected with a reason if it fails:
    - the rule id must be in the catalog, with a matching category and a severity within one level of the default
    - the cited file and line must have been read, and a quoted line must really be there
@@ -170,9 +171,9 @@ agent.py              CLI: arguments, settings, early checks, exit codes
 │                           (the report_finding / finish_audit schemas are in auditor/findings.py)
 │   ├── auditor/repository.py   read-only sources: hardened clone, GitHub API fallback, local dir
 │   ├── auditor/redaction.py    one secret matcher for every output
-│   └── auditor/checks.py       11 data-driven detectors (audit_inspected_files)
+│   └── auditor/checks.py       15 data-driven detectors (audit_inspected_files)
 │
-├── auditor/rules.py       44-rule catalog loader and prompt rendering
+├── auditor/rules.py       48-rule catalog loader and prompt rendering
 ├── auditor/report.py      contract check and atomic write;  auditor/schema.py  contract constants
 ├── auditor/settings.py    typed settings: defaults.toml < --config < AUDITOR_* env; .env loader
 └── auditor/config/        defaults.toml (tunables), rules.toml (catalog, detectors, guards, redaction)
@@ -195,7 +196,7 @@ agent.py              CLI: arguments, settings, early checks, exit codes
 
 ## What it checks
 
-The catalog has **44 rules** (35 specific plus a generic `-099` rule per category) across the nine assignment areas. Each rule has a default severity, an actionable recommendation and a list of acceptable alternatives.
+The catalog has **48 rules** (39 specific plus a generic `-099` rule per category) across the nine assignment areas. Each rule has a default severity, an actionable recommendation and a list of acceptable alternatives.
 
 | Area | Rule ids | Examples |
 |---|---|---|
@@ -208,8 +209,9 @@ The catalog has **44 rules** (35 specific plus a generic `-099` rule per categor
 | Configuration | CFG-001…003 | Machine-specific paths, committed personal settings, hard-coded production DB hosts |
 | Collaboration | COL-001…002 | Unsafe PR auto-merge or auto-approve, no review guidance in multi-contributor repos |
 | Build and release | BLD-001…003 | Artefacts never built in CI, risky release/deploy triggers, `FROM :latest` / `curl \| sh` in Dockerfiles |
+| Injected malware | MAL-001…004 | Editor tasks that run on folder open, scripts disguised as fonts or images, code hidden behind long spaces, package scripts that run a payload |
 
-**Deterministic detectors** (11): SEC-001, SEC-002, SEC-003, CI-001, CI-002, CI-004, CI-007, CI-008, HYG-004, CFG-001, BLD-003. The other rules are judged by the model from what it has read.
+**Deterministic detectors** (15): MAL-001, MAL-002, MAL-003, MAL-004, SEC-001, SEC-002, SEC-003, CI-001, CI-002, CI-004, CI-007, CI-008, HYG-004, CFG-001, BLD-003. The other rules are judged by the model from what it has read.
 
 ## Avoiding false positives
 
@@ -220,6 +222,33 @@ Precision matters as much as recall, so the agent is built not to over-report:
 - **Guarded paths:** test fixtures, vendored code, documentation snippets and template files are guarded for secret and config rules.
 - **Healthy-repo traps are tested:** CI service passwords (`POSTGRES_PASSWORD: postgres`), safe `${{ github.event.pull_request.number }}` expressions, public `.env.production` values, i18n strings like `"password": "Password"`, Go `build/` source folders and devcontainer paths all produce zero findings in the evaluation set.
 - **Grounding:** every located finding must quote a line the agent actually read.
+
+---
+
+## Local scan and assistant skill
+
+The local commands need **no model and no API key**, work on private code and never run it.
+
+```bash
+pipx install git+https://github.com/Abdullah009-nexus/devops-repo-auditing   # or: pip install .
+devops-audit scan .                          # current branch, including uncommitted work
+devops-audit scan . --branch some-branch     # another branch, without checking it out
+devops-audit scan . --format sarif --output audit.sarif
+devops-audit verify findings.json --path .   # check findings proposed by an assistant
+devops-audit rules                           # the rule catalog
+```
+
+A scan reads one branch at one commit. It follows `.gitignore`, except for editor task and settings files, which can run even when ignored. It does not look at git history or ignored folders such as `node_modules`. Rules that need judgement are listed in the report as **not checked**.
+
+**Use it as a skill.** Install the command above, then copy the `skills/devops-audit` folder to where your assistant looks for skills, and ask it to "audit this repo":
+
+| Assistant | Folder (in a project, or under your home directory) |
+|---|---|
+| Claude Code | `.claude/skills/` |
+| Cursor | `.cursor/skills/` |
+| Codex | `.agents/skills/` |
+
+The skill has been tried in Claude Code only; the Cursor and Codex folders come from their documentation.
 
 ---
 

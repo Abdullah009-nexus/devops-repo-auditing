@@ -161,6 +161,19 @@ def load_support() -> dict[str, dict[str, str]]:
     return table
 
 
+@functools.cache
+def load_scan() -> dict[str, Any]:
+    """The ``[scan]`` table: which local files a scan reads."""
+    try:
+        with RULES_PATH.open("rb") as handle:
+            table = tomllib.load(handle).get("scan")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"Cannot read scan settings from {RULES_PATH}: {exc}") from exc
+    if not isinstance(table, dict):
+        raise ConfigError("rules.toml: missing section [scan].")
+    return table
+
+
 def known_rule(rule_id: str) -> bool:
     return rule_id in load_catalog().by_id()
 

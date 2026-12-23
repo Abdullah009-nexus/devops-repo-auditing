@@ -6,13 +6,23 @@ Exit codes: 0 audit completed (an empty violations array counts), 1 runtime fail
 
 from __future__ import annotations
 
+import sys
+
+# Checked before anything else is imported: older versions fail on tomllib with a traceback.
+if sys.version_info < (3, 11):
+    print(
+        f"Error: Python 3.11 or newer is required; this is {sys.version.split()[0]}.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
 import argparse
 import logging
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
+from auditor import cli
 from auditor.llm_client import LLMClient, LLMError
 from auditor.loop import AgentError, AuditAgent
 from auditor.redaction import packaged_secret_rules, redact_secrets
@@ -35,7 +45,8 @@ def run_agent(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Audit a public GitHub repository for evidence-based DevOps issues."
+        description="Audit a public GitHub repository for evidence-based DevOps issues.",
+        epilog="Local use without a model: devops-audit {scan,verify,rules} --help",
     )
     parser.add_argument("--repo", required=True, help="Public GitHub repository URL")
     parser.add_argument("--output", required=True, help="Path for the JSON report")
@@ -120,6 +131,10 @@ def _audit(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # The local commands need no model or key; "--repo ..." keeps working unchanged.
+    if argv and argv[0] in cli.COMMANDS:
+        return cli.main(argv)
     args = build_parser().parse_args(argv)
     handler = _log_progress() if args.verbose else None
     try:

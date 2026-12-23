@@ -8,6 +8,7 @@ catalog. A detector reports only what is visible in the text it is given.
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -416,6 +417,82 @@ def _workflow_only(detector: Callable[[str, str], list[_Hit]]) -> Callable[[str,
     return run
 
 
+def _autorun_hits(path: str, content: str) -> list[_Hit]:
+    name = _base_name(path).casefold()
+    directory = _detector("autorun_task", "directory")
+    if name not in _detector("autorun_task", "file_names") or directory not in f"/{path.casefold()}":
+        return []
+    pattern = _rx("autorun_task", "pattern")
+    return [(i + 1, line) for i, line in enumerate(content.splitlines()) if pattern.search(line)]
+
+
+def _disguised_hits(path: str, content: str) -> list[_Hit]:
+    """Real fonts and images are binary and never get here as text containing code."""
+    if not _matches_any(_base_name(path), _detector("disguised_script", "file_globs")):
+        return []
+    pattern = _rx("disguised_script", "code_pattern")
+    for index, line in enumerate(content.splitlines()):
+        found = pattern.search(line)
+        if found is not None:
+            # The payload is often one enormous line; the match is enough to show it.
+            width = _detector("hidden_code", "context_chars")
+            return [(index + 1, line[found.start() : found.start() + width])]
+    return []
+
+
+def _hidden_code_hits(path: str, content: str) -> list[_Hit]:
+    if not _matches_any(_base_name(path), _detector("hidden_code", "file_globs")):
+        return []
+    pattern = _rx("hidden_code", "pattern")
+    width = _detector("hidden_code", "context_chars")
+    hits: list[_Hit] = []
+    for index, line in enumerate(content.splitlines()):
+        found = pattern.search(line)
+        if found is None:
+            continue
+        before = line[: found.start("gap")].strip()[-width:]
+        after = line[found.end("gap") :][:width]
+        gap = len(found["gap"])
+        hits.append((index + 1, f"{before} [{gap} spaces] {after}"))
+    return hits
+
+
+def _dropper_hits(paths: Sequence[str], files: Mapping[str, str]) -> list[tuple[str, _Hit]]:
+    tracked = set(paths)
+    node = _rx("script_dropper", "node_pattern")
+    download = _rx("script_dropper", "download_pattern")
+    disguised = tuple(_detector("script_dropper", "disguised_suffixes"))
+    install = _detector("script_dropper", "install_scripts")
+    hits: list[tuple[str, _Hit]] = []
+    for path, content in sorted(files.items()):
+        if _base_name(path) != _detector("script_dropper", "manifest"):
+            continue
+        try:
+            scripts = json.loads(content).get("scripts")
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if not isinstance(scripts, dict):
+            continue
+        folder = path[: -len(_base_name(path))]
+        lines = content.splitlines()
+        for name, command in scripts.items():
+            if not isinstance(command, str):
+                continue
+            bad = name in install and download.search(command) is not None
+            for found in node.finditer(command):
+                target = found["target"].strip("\"'").removeprefix("./")
+                # "node server" resolves server.js; a tracked file literally named
+                # like the argument, run before the real command, is a dropper.
+                bare = "." not in _base_name(target) and folder + target in tracked
+                bad = bad or target.casefold().endswith(disguised) or (bare and bool(found["chained"]))
+            if bad:
+                key = json.dumps(name)
+                number = next((i for i, line in enumerate(lines, start=1) if key in line), None)
+                shown = lines[number - 1] if number else f"{key}: {json.dumps(command)}"
+                hits.append((path, (number, shown)))
+    return hits
+
+
 _CONTENT_DETECTORS: dict[str, Callable[[str, str], list[_Hit]]] = {
     "hardcoded_credential": _credential_hits,
     "secret_token": _token_hits,
@@ -426,10 +503,14 @@ _CONTENT_DETECTORS: dict[str, Callable[[str, str], list[_Hit]]] = {
     "unpinned_action": _workflow_only(_unpinned_hits),
     "absolute_path": _absolute_path_hits,
     "dockerfile_risk": _dockerfile_hits,
+    "autorun_task": _autorun_hits,
+    "disguised_script": _disguised_hits,
+    "hidden_code": _hidden_code_hits,
 }
 _PATH_DETECTORS: dict[str, Callable[[Sequence[str], Mapping[str, str]], list[tuple[str, _Hit]]]] = {
     "secret_file": _secret_file_hits,
     "generated_files": _generated_hits,
+    "script_dropper": _dropper_hits,
 }
 
 
