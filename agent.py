@@ -131,7 +131,16 @@ def _audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _use_utf8() -> None:
+    """Windows uses an older encoding for piped text, which cannot hold every file name."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    if sys.platform == "win32":
+        _use_utf8()
     argv = list(sys.argv[1:] if argv is None else argv)
     # The local commands need no model or key; "--repo ..." keeps working unchanged.
     if argv and argv[0] in cli.COMMANDS:

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -28,10 +29,15 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue((ROOT / "skills" / entry["name"] / "SKILL.md").is_file())
 
 
-@unittest.skipIf(os.name == "nt", "the launcher is a POSIX shell script")
 class LauncherTests(unittest.TestCase):
+    def launcher(self):
+        if os.name != "nt":
+            return [str(LAUNCHER)]
+        # Claude Code on Windows runs commands in the shell that comes with Git.
+        return [str(Path(shutil.which("git")).parents[1] / "bin" / "sh.exe"), str(LAUNCHER)]
+
     def run_in(self, folder, *args, **env):
-        return subprocess.run([str(LAUNCHER), *args], cwd=folder, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
+        return subprocess.run([*self.launcher(), *args], cwd=folder, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
 
     def test_it_ignores_python_files_of_the_audited_folder(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -43,11 +49,37 @@ class LauncherTests(unittest.TestCase):
 
     def test_without_a_new_enough_python_it_says_so(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("dirname", "sh"):
+            # Git's shell on Windows brings its own tools.
+            for name in () if os.name == "nt" else ("dirname", "sh"):
                 os.symlink(f"/usr/bin/{name}" if Path(f"/usr/bin/{name}").exists() else f"/bin/{name}", Path(folder, name))
             result = self.run_in(folder, "--version", PATH=folder)
             self.assertEqual(result.returncode, 2)
             self.assertIn("Python 3.11 or newer", result.stderr)
+
+    def test_it_prints_and_reads_text_outside_the_system_encoding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "deploy-日本.sh").write_text("cd /Users/someone/project\n", encoding="utf-8")
+            command = [*self.launcher(), "scan", ".", "--format", "markdown"]
+            done = subprocess.run(command, cwd=folder, capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("deploy-日本.sh", done.stdout.decode("utf-8"))
+
+
+@unittest.skipUnless(os.name == "nt", "cmd and PowerShell exist only on Windows")
+class WindowsLauncherTests(LauncherTests):
+    """The same promises for the launcher that PowerShell and cmd use."""
+
+    def launcher(self):
+        return [str(LAUNCHER.with_suffix(".cmd"))]
+
+    def test_it_never_runs_programs_of_the_audited_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            # Any program will do: it only has to be the wrong one.
+            for name in ("git.exe", "python.exe", "py.exe"):
+                shutil.copy(Path(os.environ["SYSTEMROOT"], "System32", "whoami.exe"), Path(folder, name))
+            result = self.run_in(folder, "scan", ".", "--format", "json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("violations", json.loads(result.stdout))
 
 
 if __name__ == "__main__":

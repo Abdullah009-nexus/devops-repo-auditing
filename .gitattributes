@@ -1,0 +1,4 @@
+# The same bytes on every system. Git for Windows would otherwise add carriage returns, which
+# a shell script cannot run with.
+* text=auto eol=lf
+*.cmd text eol=crlf

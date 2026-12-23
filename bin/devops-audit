@@ -3,10 +3,11 @@
 # PATH of its shell while the plugin is on, so nothing has to be installed separately.
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 # python3 is 3.9 on a Mac without extras, although a newer one may be installed beside it.
-for python in python3 python3.15 python3.14 python3.13 python3.12 python3.11; do
-    if "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
-        # -E -s: import nothing from the audited folder. -B: leave the plugin folder unchanged.
-        exec "$python" -B -E -s "$root/agent.py" "$@"
+# Windows has python or the py launcher; its python3 may be a stub that only opens the Store.
+for python in python3 python python3.15 python3.14 python3.13 python3.12 python3.11 "py -3"; do
+    # Unquoted on purpose: "py -3" is a program and its argument.
+    if $python -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+        exec $python -B -E -s "$root/agent.py" "$@"
     fi
 done
 echo "Error: devops-audit needs Python 3.11 or newer, and none was found." >&2
