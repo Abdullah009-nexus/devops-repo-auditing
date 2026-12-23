@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any, Iterable
 
-from auditor.schema import REQUIRED_FIELDS, SEVERITIES, Finding
+from auditor.schema import REQUIRED_FIELDS, SEVERITIES, STATUSES, Finding
 
 
 class ReportError(ValueError):
@@ -15,30 +15,48 @@ class ReportError(ValueError):
 
 
 def build_report(repository_url: str, findings: Iterable[Finding]) -> dict[str, Any]:
+    """Version 1: verified findings only, since its fields cannot say "unverified"."""
     return {
         "repository": repository_url,
-        "violations": [finding.to_report_dict() for finding in findings],
+        "violations": [f.to_report_dict() for f in findings if f.status == "verified"],
+    }
+
+
+def build_detailed_report(
+    repository_url: str, findings: Iterable[Finding], commit_sha: str | None
+) -> dict[str, Any]:
+    """Version 2: every finding with its status, tied to the commit that was read."""
+    return {
+        "report_version": 2,
+        "repository": repository_url,
+        "commit_sha": commit_sha,
+        "violations": [finding.to_detailed_dict() for finding in findings],
     }
 
 
 def validate_report_shape(report: Any) -> None:
     """Check keys and value types only; evidence grounding is the FindingStore's job."""
-    if not isinstance(report, dict) or set(report) != {"repository", "violations"}:
+    detailed = isinstance(report, dict) and report.get("report_version") == 2
+    keys = {"repository", "violations"} | ({"report_version", "commit_sha"} if detailed else set())
+    if not isinstance(report, dict) or set(report) != keys:
         raise ReportError("Report must have exactly the keys repository and violations.")
     if not isinstance(report["repository"], str) or not report["repository"]:
         raise ReportError("Report repository must be a non-empty string.")
     if not isinstance(report["violations"], list):
         raise ReportError("Report violations must be an array.")
     for index, item in enumerate(report["violations"], start=1):
-        _validate_violation(index, item)
+        _validate_violation(index, item, detailed)
 
 
-def _validate_violation(index: int, item: Any) -> None:
-    if not isinstance(item, dict) or set(item) != set(REQUIRED_FIELDS):
+def _validate_violation(index: int, item: Any, detailed: bool) -> None:
+    fields = set(REQUIRED_FIELDS) | ({"status", "reason", "evidence_refs"} if detailed else set())
+    if not isinstance(item, dict) or set(item) != fields:
         raise ReportError(f"Violation {index} must have exactly the contract fields.")
     for name in ("rule_id", "category", "description", "evidence", "recommendation"):
         if not isinstance(item[name], str) or not item[name].strip():
             raise ReportError(f"Violation {index} has an invalid {name}.")
+    if detailed and item["status"] not in STATUSES:
+        raise ReportError(f"Violation {index} has an unsupported status.")
     if item["severity"] not in SEVERITIES:
         raise ReportError(f"Violation {index} has an unsupported severity.")
     if item["file"] is not None and not isinstance(item["file"], str):

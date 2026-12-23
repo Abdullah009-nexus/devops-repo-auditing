@@ -680,6 +680,12 @@ class CloneSource:
         # By object id, not HEAD:<path>, so git never interprets the path.
         return self._git("cat-file", ["blob", object_id], limit)
 
+    def head_sha(self) -> str | None:
+        """The commit this clone was taken at."""
+        output = self._git("rev-parse", ["HEAD"], self._max_log_bytes)
+        sha = output.decode("ascii", errors="replace").strip()
+        return sha if _is_object_id(sha) else None
+
     def commits(self, max_commits: int, path: str | None = None) -> list[dict[str, Any]]:
         arguments = ["-n", str(max_commits), "--name-only", _LOG_FORMAT]
         if path is not None:

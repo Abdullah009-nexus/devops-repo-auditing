@@ -501,6 +501,20 @@ class GitHubRepository:
         except (RepositoryError, OSError):
             return None
 
+    def commit_sha(self) -> str | None:
+        """The commit that was read, or None when the source cannot pin one.
+
+        The API backend reads by branch name, which can move during a run, and a
+        plain directory has no commit, so both report None rather than a guess.
+        """
+        head = getattr(self.source, "head_sha", None)
+        if head is None:
+            return None
+        try:
+            return head()
+        except (RepositoryError, OSError):
+            return None
+
     def author_count(self) -> int:
         """Distinct authors in the history this source can see."""
         commits = self.source.commits(self.settings.git_log.max_commits)

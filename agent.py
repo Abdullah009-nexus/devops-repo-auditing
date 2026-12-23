@@ -17,15 +17,20 @@ from auditor.llm_client import LLMClient, LLMError
 from auditor.loop import AgentError, AuditAgent
 from auditor.redaction import packaged_secret_rules, redact_secrets
 from auditor.report import ReportError, validate_report_shape, write_report
+from auditor.schema import REPORT_VERSIONS
 from auditor.settings import ConfigError, Settings, load_env_file, load_settings
 from auditor.trace import Tracer, trace_path
 from tools import GitHubRepository, RepositoryAddress, RepositoryError
 
 
 def run_agent(
-    repository: GitHubRepository, settings: Settings, client: LLMClient, tracer: Tracer
+    repository: GitHubRepository,
+    settings: Settings,
+    client: LLMClient,
+    tracer: Tracer,
+    report_version: int = 1,
 ) -> dict[str, Any]:
-    return AuditAgent(repository, settings, client, tracer).run()
+    return AuditAgent(repository, settings, client, tracer).run(report_version)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,6 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--trace",
         type=Path,
         help="Write the JSONL run trace here instead of the default logs directory",
+    )
+    parser.add_argument(
+        "--report-version",
+        type=int,
+        choices=REPORT_VERSIONS,
+        default=1,
+        help="1 lists verified findings only; 2 adds unverified ones, statuses and the commit",
     )
     parser.add_argument("--verbose", action="store_true", help="Log progress to stderr")
     return parser
@@ -94,7 +106,7 @@ def _audit(args: argparse.Namespace) -> int:
     try:
         # The context manager deletes the temporary clone on every exit path.
         with GitHubRepository(address, settings) as repository:
-            report = run_agent(repository, settings, client, tracer)
+            report = run_agent(repository, settings, client, tracer, args.report_version)
         validate_report_shape(report)
         write_report(args.output, report)
     except (AgentError, RepositoryError, ReportError, OSError) as exc:

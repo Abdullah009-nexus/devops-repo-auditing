@@ -71,7 +71,7 @@ class CliTests(unittest.TestCase):
                 return_value={"private": False, "default_branch": "main", "size": 1},
             )
         )
-        self.git = FakeGit({"app.py": b"print('x')\n"})
+        self.git = FakeGit({"app.py": b"debug = True\n"})
         stack.enter_context(patch("auditor.repository.subprocess.Popen", side_effect=self._clone))
         stack.enter_context(
             patch("urllib.request.urlopen", side_effect=AssertionError("network used"))
@@ -90,7 +90,7 @@ class CliTests(unittest.TestCase):
         return self.git(args, **kwargs)
 
     def _run_agent_that(self, outcome):
-        def run_agent(repository, settings, client, tracer):
+        def run_agent(repository, settings, client, tracer, report_version):
             self.assertEqual(repository.source.backend, "clone")
             self.assertTrue(repository.source.root.is_dir())
             return outcome(repository)
@@ -227,7 +227,7 @@ class CliTests(unittest.TestCase):
             reply(
                 call(
                     REPORT_FINDING,
-                    {**FINDING, "file": "app.py", "line": 1, "evidence": "print('x')", "quote": "print('x')"},
+                    {**FINDING, "file": "app.py", "line": 1, "evidence": "debug = True", "quote": "debug = True"},
                     "c",
                 ),
                 call(FINISH_AUDIT, {"summary": "done"}, "d"),
