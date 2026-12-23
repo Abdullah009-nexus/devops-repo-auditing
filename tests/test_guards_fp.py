@@ -247,14 +247,16 @@ class DuplicateTests(StoreCase):
     def test_distinct_absence_rules_in_one_family_are_kept(self):
         self.repository.list_files()
         absent = dict(file=None, line=None, category="repository_hygiene", severity="low")
-        self.assertTrue(self.store.add(self.candidate(rule_id="HYG-001", **absent)).accepted)
+        # Both are really absent here: FILES has no .gitignore and no linter configuration.
+        quality = dict(absent, category="code_quality")
+        self.assertTrue(self.store.add(self.candidate(rule_id="QUA-001", **quality)).accepted)
         self.assertTrue(self.store.add(self.candidate(rule_id="HYG-002", **absent)).accepted)
 
     def test_absence_findings_in_other_families_are_kept(self):
         self.repository.list_files()
         self.store.add(self.candidate(rule_id="CI-003", file=None, line=None, category="ci_cd", severity="medium"))
         other = self.candidate(
-            rule_id="HYG-001", file=None, line=None, category="repository_hygiene", severity="low"
+            rule_id="HYG-002", file=None, line=None, category="repository_hygiene", severity="low"
         )
         self.assertTrue(self.store.add(other).accepted)
 

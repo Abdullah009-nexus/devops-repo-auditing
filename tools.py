@@ -494,6 +494,18 @@ class GitHubRepository:
             result["items_truncated"] = True
         return result
 
+    def peek(self, path: str) -> str | None:
+        """A file's text for the validator's own checks; it does not count as read by the model."""
+        try:
+            return self._load(path, self.settings.repository.max_file_bytes)
+        except (RepositoryError, OSError):
+            return None
+
+    def author_count(self) -> int:
+        """Distinct authors in the history this source can see."""
+        commits = self.source.commits(self.settings.git_log.max_commits)
+        return len({commit["author"] for commit in commits if commit.get("author")})
+
     def validate_finding_location(self, path: str, line: int) -> bool:
         normalized = self._validate_path(path)
         if normalized not in self._inspected_paths or normalized not in self._read_cache:

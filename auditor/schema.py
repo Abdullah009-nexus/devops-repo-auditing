@@ -49,6 +49,9 @@ class Finding:
     description: str
     evidence: str
     recommendation: str
+    # Not part of the version 1 report; see auditor/report.py.
+    status: str = "verified"
+    reason: str | None = None
 
     def to_report_dict(self) -> dict[str, Any]:
         return {name: getattr(self, name) for name in REQUIRED_FIELDS}
