@@ -1,0 +1,41 @@
+name: Malware guard
+description: Fails when a pull request or push adds a known pattern of injected malware. Nothing from the repository is checked out or run.
+branding:
+  icon: shield
+  color: red
+inputs:
+  token:
+    description: Token used to read this repository; the default needs only contents read access.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Check what this change adds
+      shell: bash
+      # Values reach the script as variables, never pasted into it.
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        HEAD_COMMIT: ${{ github.sha }}
+        REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        if [ "$EVENT" = pull_request_target ]; then
+          echo "::error::Use the pull_request event: under pull_request_target the change itself would not be checked."
+          exit 1
+        fi
+        store="$RUNNER_TEMP/malware-guard.git"
+        rm -rf "$store"
+        git init --quiet --bare "$store"
+        commits=("$HEAD_COMMIT")
+        # All zeros when a branch is new: then everything in it counts as added.
+        if [ -n "${BASE//0/}" ]; then commits+=("$BASE"); else BASE=; fi
+        # Through the environment, so the token is not visible in the process list.
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="http.$REPOSITORY_URL.extraheader"
+        GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+        export GIT_CONFIG_VALUE_0
+        git --git-dir="$store" fetch --quiet --no-tags --depth 1 "$REPOSITORY_URL" "${commits[@]}"
+        unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+        python3 -E -s "$GITHUB_ACTION_PATH/agent.py" guard check --path "$store" --head "$HEAD_COMMIT" ${BASE:+--base "$BASE"}
