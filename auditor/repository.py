@@ -1,10 +1,11 @@
 """Read-only sources for a public GitHub repository: a hardened shallow clone or the GitHub API.
 
-Nothing here executes repository code. ``git`` is the only subprocess; it gets an
+Nothing here executes repository code. ``git`` is the only subprocess of an audit; it gets an
 argument list, a deadline and configuration that disables hooks, submodules, LFS
 filters, credential helpers and every transport except HTTPS. The clone is never
 checked out: files are listed with ``git ls-tree`` and read with ``git cat-file``,
-so repository paths never reach the local filesystem.
+so repository paths never reach the local filesystem. The guard starts its other programs
+through ``run_program``, so that every process launch stays in this module.
 """
 
 from __future__ import annotations
@@ -580,6 +581,36 @@ def _run_git(
     if returncode != 0:
         raise _GitFailure(f"git {action} exited with status {returncode}")
     return output
+
+
+def run_program(
+    args: list[str],
+    timeout: float,
+    *,
+    stdin: bytes = b"",
+    environment: dict[str, str] | None = None,
+    directory: Path | None = None,
+) -> tuple[int, bytes]:
+    """Exit status and stdout of one of the few other programs the guard uses.
+
+    Unlike ``_run_git`` this keeps the user's environment unless given another, because
+    gh, launchctl and the user's own git settings depend on it. Never call it with
+    anything a repository can influence other than a plain argument.
+    """
+    try:
+        done = subprocess.run(
+            args,
+            input=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=environment,
+            cwd=directory,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RepositoryError(f"{Path(args[0]).name} could not run: {type(exc).__name__}") from exc
+    return done.returncode, done.stdout
 
 
 def _read_bounded(stream: IO[bytes], limit: int, deadline: float) -> bytes | None:

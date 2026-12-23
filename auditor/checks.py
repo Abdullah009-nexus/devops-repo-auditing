@@ -514,6 +514,21 @@ _PATH_DETECTORS: dict[str, Callable[[Sequence[str], Mapping[str, str]], list[tup
 }
 
 
+def may_hold_malware(path: str) -> bool:
+    """Whether a malware detector would look inside this file, so others need not be read."""
+    name = _base_name(path)
+    return (
+        name == _detector("script_dropper", "manifest")
+        or name.casefold() in _detector("autorun_task", "file_names")
+        or _matches_any(name, _detector("disguised_script", "file_globs"))
+        or _matches_any(name, _detector("hidden_code", "file_globs"))
+    )
+
+
+def is_package_manifest(path: str) -> bool:
+    return _base_name(path) == _detector("script_dropper", "manifest")
+
+
 def _check_registry() -> None:
     wired = _CONTENT_DETECTORS.keys() | _PATH_DETECTORS.keys()
     named = {rule.detector for rule in load_catalog().rules if rule.detector}

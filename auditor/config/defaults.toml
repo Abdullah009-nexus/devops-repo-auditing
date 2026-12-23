@@ -112,6 +112,20 @@ max_string_chars = 500              # longer strings are cut before they are wri
 [eval]
 line_tolerance = 2                  # lines a cited line may differ from the label
 
+[guard]
+directory = "~/.devops-audit"       # hooks, private copies for the daily watch, its state
+# Findings of these severities stop a clone, pull, push or merge; others only warn.
+# An editor task that runs on folder open is "high": honest projects use it too.
+block_severities = ["critical"]
+max_file_bytes = 5242880            # 5 MiB; a payload can be larger than an ordinary source file
+max_batch_bytes = 67108864          # 64 MiB of file content held in memory at a time
+timeout_seconds = 120               # per git or gh command
+notify = true                       # desktop notification for a block or a new watch alert
+watch_hour = 9                      # local time of the daily watch
+watch_minute = 0
+watch_lookback_days = 90            # force-pushes reported by the first watch of a repository
+watch_workers = 4                   # repositories fetched at the same time
+
 [llm]
 default_base_url = "https://api.openai.com/v1"
 user_agent = "devops-repository-auditing-agent/1.0"

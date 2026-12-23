@@ -69,3 +69,8 @@ class Finding:
             "reason": self.reason,
             "evidence_refs": refs,
         }
+
+
+# Exit status of a guard check that found something to stop. It is not 1, which is also what
+# a crash returns: the git hook blocks on this value only.
+EXIT_BLOCKED = 3
