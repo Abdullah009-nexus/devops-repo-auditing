@@ -1,38 +1,262 @@
-# DevOps Repository Auditing Agent
+# devops-audit
 
-An LLM-driven agent that inspects a **public GitHub repository**, finds DevOps and software-engineering best-practice violations, and writes an **evidence-based JSON report** with actionable fixes. It never modifies the repository and never runs its code.
+**Checks repositories for DevOps mistakes and hidden malware, and does not trust a finding until code has checked it against the files.** It never runs the code it checks.
 
-```bash
-python agent.py --repo https://github.com/owner/repository --output report.json
-```
+| Use it as | How it starts | Needs an API key | What it does |
+|---|---|---|---|
+| **[Local scan](#local-scan)** | `devops-audit scan .` | No | Reports CI, security, dependency and configuration problems in a folder or branch |
+| **[Automatic guard](#automatic-guard)** | By itself | No | Stops known malware patterns on clone, pull and push, fails pull requests that add them, and checks your GitHub repositories every day |
+| **[Assistant skill](#use-it-with-an-ai-assistant)** | "Audit this repo" | No, uses your assistant | Your assistant investigates; this tool checks its claims |
+| **[AI agent](#the-ai-agent)** | `python agent.py --repo URL …` | Yes | A model audits a public GitHub repository and writes a JSON report |
 
-> Course project: *MLOps & Production AI Engineering, Assignment 2*. The scope is software engineering and DevOps only; ML training, datasets and experiment tracking are out of scope.
+**Good to know:** it finds known patterns only, so a clean result is not proof that code is safe. On public repositories it had not seen before, 46% to 80% of its verified findings were correct; see [accuracy](#accuracy-on-real-repositories).
 
 ---
 
 ## Contents
-- [Why an agent?](#why-an-agent)
 - [Quick start](#quick-start)
-- [Choosing a free LLM](#choosing-a-free-llm)
-- [Usage, output and exit codes](#usage-output-and-exit-codes)
-- [How it works](#how-it-works)
-- [Architecture](#architecture)
-- [What it checks](#what-it-checks)
-- [Avoiding false positives](#avoiding-false-positives)
-- [Local scan and assistant skill](#local-scan-and-assistant-skill)
+- [Local scan](#local-scan)
 - [Automatic guard](#automatic-guard)
+- [Use it with an AI assistant](#use-it-with-an-ai-assistant)
+- [Use it in a team](#use-it-in-a-team)
+- [What it checks](#what-it-checks)
+- [Accuracy on real repositories](#accuracy-on-real-repositories)
 - [Verification](#verification)
+- [The AI agent](#the-ai-agent)
+- [Architecture](#architecture)
+- [Avoiding false positives](#avoiding-false-positives)
 - [Configuration](#configuration)
 - [Safety](#safety)
 - [Testing and evaluation](#testing-and-evaluation)
-- [Accuracy on real repositories](#accuracy-on-real-repositories)
 - [Project structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
-- [Assignment requirement map](#assignment-requirement-map)
+- [Course assignment map](#course-assignment-map)
 
 ---
 
-## Why an agent?
+## Quick start
+
+You need Python 3.11 or newer and `git`, on macOS or Linux. There are no third-party Python packages. On Windows the guard is not supported and the rest has not been tested.
+
+```bash
+python3 -m venv ~/.devops-audit/venv
+~/.devops-audit/venv/bin/pip install "git+https://github.com/Abdullah009-nexus/devops-repo-auditing@v0.2.0"
+export PATH="$HOME/.devops-audit/venv/bin:$PATH"   # add this line to your shell profile to keep it
+devops-audit --version
+```
+
+Check a project, without a model or an API key:
+
+```bash
+cd your-project
+devops-audit scan .
+```
+
+Turn on the guard for all your repositories:
+
+```bash
+devops-audit guard install
+```
+
+**Remove everything:**
+
+```bash
+devops-audit guard uninstall     # first, so git stops calling the hooks
+rm -rf ~/.devops-audit
+```
+
+---
+
+## Local scan
+
+The local commands need **no model and no API key**, work on private code and never run it.
+
+```bash
+devops-audit scan .                          # current branch, including uncommitted work
+devops-audit scan . --branch some-branch     # another branch, without checking it out
+devops-audit scan . --changed-from main      # only problems added since you left main
+devops-audit scan . --all-branches           # malware and secret rules on every branch
+devops-audit scan . --format sarif --output audit.sarif
+devops-audit verify findings.json --path .   # check findings proposed by an assistant
+devops-audit rules                           # the rule catalog
+```
+
+A scan reads one branch at one commit. It follows `.gitignore`, except for editor task and settings files, which can run even when ignored. It does not look at git history or ignored folders such as `node_modules`. The report has three parts:
+
+- **Verified**: the evidence passed the rule's check.
+- **Unverified**: worth a look, but no check can decide it.
+- **Coverage**: what was not checked, including every rule that needs judgement.
+
+---
+
+## Automatic guard
+
+The guard looks for injected malware **without being asked**. It needs no model and no API key, and it reads git objects, so nothing it checks is run or written to your folder.
+
+```bash
+devops-audit guard install      # turn it on for every repository of your user
+devops-audit guard status       # what is on, and the last daily report
+devops-audit guard watch        # run the daily watch now
+devops-audit guard uninstall    # turn it all off
+```
+
+| When | What happens to an infected change |
+|---|---|
+| `git clone`, `git pull`, `git fetch` | Stopped **before any file is created or changed** |
+| `git push` | Refused, nothing leaves your machine |
+| Branch switch, or a pull by address (`git pull <url>`) | Warning only: the files are already written |
+| Pull request | The check fails (see below) |
+| Every day | All branches of every repository you own on GitHub are checked, and force-pushes to a main branch are reported |
+
+Critical findings block. An editor task that runs on folder open only warns, because honest projects use one too. Only what a change *adds* counts, so a problem you already know about does not stop every later pull.
+
+`guard install` sets git's global `core.hooksPath` and, on macOS, a daily launchd job. It then tries a harmless imitation to prove that your version of git really stops a clone, a pull and a push. A repository's own `.git/hooks` keep working. The daily watch uses the login of the [GitHub CLI](https://cli.github.com) and stores no token.
+
+**False alarm?** Look at the named file, then repeat the command with `DEVOPS_AUDIT_GUARD=off` in front of it.
+
+**Block merges on GitHub.** Add `.github/workflows/guard.yml`, then make **Malware guard** a required status check in the branch ruleset:
+
+```yaml
+on: { pull_request: , push: { branches: [main] } }
+permissions: { contents: read }
+jobs:
+  guard:
+    name: Malware guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Abdullah009-nexus/devops-repo-auditing@740eb2b99c8fc47df6017f7362ee6d36dc0bf465 # v0.2.0
+```
+
+**Limits**
+
+- It knows patterns, so a new disguise can pass. A quiet guard is not proof that code is safe.
+- It checks the newest commit of each branch, not every commit in between.
+- A repository that sets its own `core.hooksPath` (Husky does) switches the local guard off there; `guard status` says so when run inside it.
+- If the checker cannot run, git continues and prints `NOT CHECKED`.
+- Someone who can change a repository's workflows can remove the merge check. The daily watch is independent of them.
+- Tried on macOS and Linux. The daily job is automatic on macOS only; on Linux the installer prints a `cron` line. Windows is not supported yet.
+
+---
+
+## Use it with an AI assistant
+
+As a skill, your assistant does the reasoning and this tool checks its claims, so a wrong "you have no tests" is rejected with the name of the test file. It uses the assistant you already have; no separate API key is needed.
+
+Install the tool as in the [quick start](#quick-start), then copy the skill to where your assistant looks for skills:
+
+```bash
+git clone --depth 1 --branch v0.2.0 https://github.com/Abdullah009-nexus/devops-repo-auditing.git ~/devops-audit-src
+mkdir -p ~/.claude/skills
+cp -R ~/devops-audit-src/skills/devops-audit ~/.claude/skills/
+```
+
+| Assistant | Folder (in a project, or under your home directory) |
+|---|---|
+| Claude Code | `.claude/skills/` |
+| Cursor | `.cursor/skills/` |
+| Codex | `.agents/skills/` |
+
+Open your project in the assistant and ask it to "audit this repo". Your assistant sees the files it reads, under its own data policy.
+
+The skill has been tried in Claude Code only; the Cursor and Codex folders come from their documentation.
+
+---
+
+## Use it in a team
+
+**Accept a finding.** Put it in `.devops-audit.toml` with a reason. It stays in the report under "Ignored", so nothing is hidden silently. Malware rules cannot be accepted.
+
+```toml
+[[ignore]]
+rule = "CI-008"
+file = ".github/workflows/release.yml"   # optional, a path or pattern
+reason = "The action is our own repository"
+```
+
+For an older project, `devops-audit baseline . --reason "Known on 1 May, being fixed" > .devops-audit.toml` accepts today's findings, so only new ones show up.
+
+**Comment on pull requests.** This action lists only the problems a pull request adds, in one comment that it keeps up to date. It never fails the build. Accepted findings are read from the target branch, so a change cannot excuse itself.
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Abdullah009-nexus/devops-repo-auditing/review@740eb2b99c8fc47df6017f7362ee6d36dc0bf465 # v0.2.0
+```
+
+Pull requests from forks get a read-only token, so there the report appears in the job summary instead.
+
+---
+
+## What it checks
+
+The catalog has **48 rules** (39 specific plus a generic `-099` rule per category) across the nine assignment areas. Each rule has a default severity, an actionable recommendation and a list of acceptable alternatives.
+
+| Area | Rule ids | Examples |
+|---|---|---|
+| Repository hygiene | HYG-001…005 | Missing README or `.gitignore`, `.gitignore` gaps, tracked build output/caches, large binaries |
+| Dependency management | DEP-001…004 | Unpinned deps without a lockfile, missing lockfile (npm/yarn/pnpm/cargo/go/bundler/composer), conflicting specs, undeclared imports |
+| Code quality | QUA-001…002 | No lint/format setup anywhere, bare `except`, committed `breakpoint()` |
+| Testing | TST-001…003 | No tests, tests never run in CI, disabled test suites |
+| GitHub Actions / CI | CI-001…009 | `permissions: write-all`, PR code run under `pull_request_target`, no CI, gates that can't fail, wrong triggers, skipped validation, script injection, branch-pinned actions, leaked secrets |
+| Security | SEC-001…004 | Hard-coded credentials, private keys and token formats, committed secret files, TLS verification off / debug in production |
+| Configuration | CFG-001…003 | Machine-specific paths, committed personal settings, hard-coded production DB hosts |
+| Collaboration | COL-001…002 | Unsafe PR auto-merge or auto-approve, no review guidance in multi-contributor repos |
+| Build and release | BLD-001…003 | Artefacts never built in CI, risky release/deploy triggers, `FROM :latest` / `curl \| sh` in Dockerfiles |
+| Injected malware | MAL-001…004 | Editor tasks that run on folder open, scripts disguised as fonts or images, code hidden behind long spaces, package scripts that run a payload |
+
+**Deterministic detectors** (15): MAL-001, MAL-002, MAL-003, MAL-004, SEC-001, SEC-002, SEC-003, CI-001, CI-002, CI-004, CI-007, CI-008, HYG-004, CFG-001, BLD-003. The other rules are judged by the model from what it has read.
+
+---
+
+## Accuracy on real repositories
+
+The model-free `scan` was run on public repositories and each **verified** finding was judged by reading the cited line. After each round the mistakes were fixed, and the next round used repositories not seen before.
+
+| Round | Repositories | Verified findings | Correct |
+|---|---|---|---|
+| 1, new to the tool | 20 | 43 | 58% |
+| 2, new to the tool | 24 | 19 | 74% |
+| 3, new to the tool | 23 | 61 | 46% |
+| 4, new to the tool | 24 | 40 | 80% |
+
+The score depends heavily on the repositories: in round 3 one project caused 12 of the 33 mistakes. The goal of 90% is **not reached yet**. "Correct" means that the line really breaks the rule; a maintainer may still have good reasons for it. Problems the scan missed were not counted, and the judgements were not checked independently. Please report wrong findings with the *False or missed finding* issue form.
+
+---
+
+## Verification
+
+A real quote is not proof that a claim is true, so every finding is also checked against the repository:
+
+| Claim | Check |
+|---|---|
+| Something is missing (tests, CI, README, `.gitignore`, lockfile, linter, contribution guide) | Searched for in the whole file listing and, where needed, in file contents |
+| A line breaks a rule | The rule's detector and `[support.*]` patterns are run on the cited line |
+| Evidence text | Must be at the cited line; otherwise it is replaced with the real line |
+
+The result is **verified**, **unverified** (no check can decide it) or **rejected**.
+
+- **Report version 1** (default) lists verified findings only and prints how many were left out. Rules with no check yet, such as `DEP-001` (unpinned dependencies), therefore do not appear in it.
+- **`--report-version 2`** also lists unverified findings, with `status`, `reason`, `evidence_refs` and `commit_sha`.
+
+"Verified" means the evidence passed the rule's check, not that the finding is guaranteed correct. A finding's description and recommendation are still the model's words.
+
+```bash
+python -m eval.claims   # labelled true and false claims against the validator; no LLM needed
+```
+
+On the current set of 66 claims no false claim is verified and no true one is rejected. The claims were written alongside the checks, so this is a regression test, not a measure of accuracy on unseen repositories.
+
+---
+
+## The AI agent
+
+The original mode: a model investigates a **public GitHub repository** on its own and writes a JSON report. This is the only mode that needs an API key.
+
+### Why an agent?
 
 A static scanner runs the same checks everywhere and can't tell *"no ruff config"* from *"uses flake8 through pre-commit"*. This project runs a loop instead:
 
@@ -40,9 +264,7 @@ A static scanner runs the same checks everywhere and can't tell *"no ruff config
 
 The LLM decides what to look at next: it reads the workflow it just found, follows a suspicious line, and checks for an equivalent tool before calling something "missing". Python owns everything else: which tools exist, argument validation, budgets, redaction and finding validation. **No agent framework** is used (no LangChain, LangGraph, n8n or similar); the loop is plain Python with the standard library only.
 
----
-
-## Quick start
+### Set up
 
 **Requirements:** Python 3.11+, `git` on the PATH (recommended; the agent falls back to the GitHub API without it), internet access, and an API key for any **OpenAI-compatible** endpoint that supports tool calling. There are **no third-party Python dependencies**.
 
@@ -69,9 +291,7 @@ python agent.py --repo https://github.com/owner/repository --output report.json
 
 `.env` is git-ignored. Keys are never written to logs, traces or reports.
 
----
-
-## Choosing a free LLM
+### Choosing a free LLM
 
 Any OpenAI-compatible endpoint with tool calling works; the model choice doesn't change how the agent works.
 
@@ -85,9 +305,7 @@ Some newer models reject the `temperature` setting; the agent detects that, retr
 
 Optional: set `GITHUB_TOKEN` (any read-only token) to raise the GitHub API rate limit. It's only sent to `api.github.com` and to the clone, never in URLs or command lines.
 
----
-
-## Usage, output and exit codes
+### Usage, output and exit codes
 
 ```
 python agent.py --repo <github_repository_url> --output <report.json> [--config FILE] [--trace FILE] [--report-version 1|2] [--verbose]
@@ -137,9 +355,7 @@ Every fatal error prints a one-line `Error: …` message on stderr.
 
 A run takes roughly 30–90 seconds: each model turn can take several seconds, and rate-limit retries add waits. Use `--verbose` to see "asking the model …", the reply time and any retry, so a slow turn doesn't look like a hang.
 
----
-
-## How it works
+### How the agent works
 
 1. **Validate** the URL (GitHub owner/name rules) and the output path.
 2. **Open the repository read-only.** A hardened shallow `git clone --no-checkout` is the default: files are listed with `git ls-tree` and read with `git cat-file`, so nothing is ever checked out or executed. If git is missing or the clone fails, it falls back to the GitHub API.
@@ -157,7 +373,34 @@ A run takes roughly 30–90 seconds: each model turn can take several seconds, a
 7. **Budgets** (turns, tool calls, wall time) end with a short *finalize* step, so a large repository still produces a valid report.
 8. The report is checked against the contract and written atomically. A redacted JSONL **trace** records every decision and tool call.
 
+### Example output
+
+[`sample_report.json`](sample_report.json) is the unedited result of running the agent on `https://github.com/gotcha/ipdb` with a tool-calling model: 6 model turns, 15 tool calls, 2 low-severity findings (an incomplete `.gitignore` and bare `except:` clauses). A repeatable local check on labelled repositories is `python -m eval.run --live`; in one live run on 8 of the 18 evaluation cases the agent found every labelled defect with no false positives on the four healthy repositories. That is a small synthetic sample, not a measure of accuracy on unseen repositories.
+
+---
+
 ## Architecture
+
+Every mode shares the same rules, detectors and read-only access to the repository:
+
+```
+   AI agent             Scan and skill              Guard
+ agent.py, loop.py     cli.py, scan.py      git hooks, GitHub Action,
+       │                     │                   daily watch
+       └──────────┬──────────┘                        │
+                  ▼                                   │
+     Finding checks: findings.py,                     │
+     absence.py, support.py, verdict.py               │
+                  │                                   │
+                  └─────────────────┬─────────────────┘
+                                    ▼
+               Rules and detectors: rules.toml, checks.py
+                                    │
+                                    ▼
+          Read-only repository access: repository.py, local.py
+```
+
+The AI agent in detail:
 
 ```
 agent.py              CLI: arguments, settings, early checks, exit codes
@@ -196,25 +439,6 @@ agent.py              CLI: arguments, settings, early checks, exit codes
 
 ---
 
-## What it checks
-
-The catalog has **48 rules** (39 specific plus a generic `-099` rule per category) across the nine assignment areas. Each rule has a default severity, an actionable recommendation and a list of acceptable alternatives.
-
-| Area | Rule ids | Examples |
-|---|---|---|
-| Repository hygiene | HYG-001…005 | Missing README or `.gitignore`, `.gitignore` gaps, tracked build output/caches, large binaries |
-| Dependency management | DEP-001…004 | Unpinned deps without a lockfile, missing lockfile (npm/yarn/pnpm/cargo/go/bundler/composer), conflicting specs, undeclared imports |
-| Code quality | QUA-001…002 | No lint/format setup anywhere, bare `except`, committed `breakpoint()` |
-| Testing | TST-001…003 | No tests, tests never run in CI, disabled test suites |
-| GitHub Actions / CI | CI-001…009 | `permissions: write-all`, PR code run under `pull_request_target`, no CI, gates that can't fail, wrong triggers, skipped validation, script injection, branch-pinned actions, leaked secrets |
-| Security | SEC-001…004 | Hard-coded credentials, private keys and token formats, committed secret files, TLS verification off / debug in production |
-| Configuration | CFG-001…003 | Machine-specific paths, committed personal settings, hard-coded production DB hosts |
-| Collaboration | COL-001…002 | Unsafe PR auto-merge or auto-approve, no review guidance in multi-contributor repos |
-| Build and release | BLD-001…003 | Artefacts never built in CI, risky release/deploy triggers, `FROM :latest` / `curl \| sh` in Dockerfiles |
-| Injected malware | MAL-001…004 | Editor tasks that run on folder open, scripts disguised as fonts or images, code hidden behind long spaces, package scripts that run a payload |
-
-**Deterministic detectors** (15): MAL-001, MAL-002, MAL-003, MAL-004, SEC-001, SEC-002, SEC-003, CI-001, CI-002, CI-004, CI-007, CI-008, HYG-004, CFG-001, BLD-003. The other rules are judged by the model from what it has read.
-
 ## Avoiding false positives
 
 Precision matters as much as recall, so the agent is built not to over-report:
@@ -224,134 +448,6 @@ Precision matters as much as recall, so the agent is built not to over-report:
 - **Guarded paths:** test fixtures, vendored code, documentation snippets and template files are guarded for secret and config rules.
 - **Healthy-repo traps are tested:** CI service passwords (`POSTGRES_PASSWORD: postgres`), safe `${{ github.event.pull_request.number }}` expressions, public `.env.production` values, i18n strings like `"password": "Password"`, Go `build/` source folders and devcontainer paths all produce zero findings in the evaluation set.
 - **Grounding:** every located finding must quote a line the agent actually read.
-
----
-
-## Local scan and assistant skill
-
-The local commands need **no model and no API key**, work on private code and never run it.
-
-```bash
-pipx install git+https://github.com/Abdullah009-nexus/devops-repo-auditing   # or: pip install .
-devops-audit scan .                          # current branch, including uncommitted work
-devops-audit scan . --branch some-branch     # another branch, without checking it out
-devops-audit scan . --format sarif --output audit.sarif
-devops-audit verify findings.json --path .   # check findings proposed by an assistant
-devops-audit rules                           # the rule catalog
-devops-audit scan . --changed-from main      # only problems added since you left main
-devops-audit scan . --all-branches           # malware and secret rules on every branch
-```
-
-A scan reads one branch at one commit. It follows `.gitignore`, except for editor task and settings files, which can run even when ignored. It does not look at git history or ignored folders such as `node_modules`. Rules that need judgement are listed in the report as **not checked**.
-
-**Accept a finding.** Put it in `.devops-audit.toml` with a reason. It stays in the report under "Ignored", so nothing is hidden silently. Malware rules cannot be accepted.
-
-```toml
-[[ignore]]
-rule = "CI-008"
-file = ".github/workflows/release.yml"   # optional, a path or pattern
-reason = "The action is our own repository"
-```
-
-For an older project, `devops-audit baseline . --reason "Known on 1 May, being fixed" > .devops-audit.toml` accepts today's findings, so only new ones show up.
-
-**Comment on pull requests.** This action lists only the problems a pull request adds, in one comment that it keeps up to date. It never fails the build. Accepted findings are read from the target branch, so a change cannot excuse itself.
-
-```yaml
-on: pull_request
-permissions: { contents: read, pull-requests: write }
-jobs:
-  review:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: Abdullah009-nexus/devops-repo-auditing/review@<full commit SHA>
-```
-
-Pull requests from forks get a read-only token, so there the report appears in the job summary instead.
-
-**Use it as a skill.** Install the command above, then copy the `skills/devops-audit` folder to where your assistant looks for skills, and ask it to "audit this repo":
-
-| Assistant | Folder (in a project, or under your home directory) |
-|---|---|
-| Claude Code | `.claude/skills/` |
-| Cursor | `.cursor/skills/` |
-| Codex | `.agents/skills/` |
-
-The skill has been tried in Claude Code only; the Cursor and Codex folders come from their documentation.
-
----
-
-## Automatic guard
-
-The guard looks for injected malware **without being asked**. It needs no model and no API key, and it reads git objects, so nothing it checks is run or written to your folder.
-
-```bash
-devops-audit guard install      # turn it on for every repository of your user
-devops-audit guard status       # what is on, and the last daily report
-devops-audit guard watch        # run the daily watch now
-devops-audit guard uninstall    # turn it all off
-```
-
-| When | What happens to an infected change |
-|---|---|
-| `git clone`, `git pull`, `git fetch` | Stopped **before any file is created or changed** |
-| `git push` | Refused, nothing leaves your machine |
-| Branch switch, or a pull by address (`git pull <url>`) | Warning only: the files are already written |
-| Pull request | The check fails (see below) |
-| Every day | All branches of every repository you own on GitHub are checked, and force-pushes to a main branch are reported |
-
-Critical findings block. An editor task that runs on folder open only warns, because honest projects use one too. Only what a change *adds* counts, so a problem you already know about does not stop every later pull.
-
-`guard install` sets git's global `core.hooksPath` and, on macOS, a daily launchd job. It then tries a harmless imitation to prove that your version of git really stops a clone, a pull and a push. A repository's own `.git/hooks` keep working. The daily watch uses the login of the [GitHub CLI](https://cli.github.com) and stores no token.
-
-**False alarm?** Look at the named file, then repeat the command with `DEVOPS_AUDIT_GUARD=off` in front of it.
-
-**Block merges on GitHub.** Add `.github/workflows/guard.yml`, then make **Malware guard** a required status check in the branch ruleset:
-
-```yaml
-on: { pull_request: , push: { branches: [main] } }
-permissions: { contents: read }
-jobs:
-  guard:
-    name: Malware guard
-    runs-on: ubuntu-latest
-    steps:
-      - uses: Abdullah009-nexus/devops-repo-auditing@<full commit SHA>
-```
-
-**Limits**
-
-- It knows patterns, so a new disguise can pass. A quiet guard is not proof that code is safe.
-- It checks the newest commit of each branch, not every commit in between.
-- A repository that sets its own `core.hooksPath` (Husky does) switches the local guard off there; `guard status` says so when run inside it.
-- If the checker cannot run, git continues and prints `NOT CHECKED`.
-- Someone who can change a repository's workflows can remove the merge check. The daily watch is independent of them.
-- Tried on macOS and Linux. The daily job is automatic on macOS only; on Linux the installer prints a `cron` line. Windows is not supported yet.
-
----
-
-## Verification
-
-A real quote is not proof that a claim is true, so every finding is also checked against the repository:
-
-| Claim | Check |
-|---|---|
-| Something is missing (tests, CI, README, `.gitignore`, lockfile, linter, contribution guide) | Searched for in the whole file listing and, where needed, in file contents |
-| A line breaks a rule | The rule's detector and `[support.*]` patterns are run on the cited line |
-| Evidence text | Must be at the cited line; otherwise it is replaced with the real line |
-
-The result is **verified**, **unverified** (no check can decide it) or **rejected**.
-
-- **Report version 1** (default) lists verified findings only and prints how many were left out. Rules with no check yet, such as `DEP-001` (unpinned dependencies), therefore do not appear in it.
-- **`--report-version 2`** also lists unverified findings, with `status`, `reason`, `evidence_refs` and `commit_sha`.
-
-"Verified" means the evidence passed the rule's check, not that the finding is guaranteed correct. A finding's description and recommendation are still the model's words.
-
-```bash
-python -m eval.claims   # labelled true and false claims against the validator; no LLM needed
-```
-
-On the current set of 66 claims no false claim is verified and no true one is rejected. The claims were written alongside the checks, so this is a regression test, not a measure of accuracy on unseen repositories.
 
 ---
 
@@ -416,27 +512,6 @@ python -m eval.run --live                   # the real agent on every eval case 
 
 ---
 
-## Accuracy on real repositories
-
-The model-free `scan` was run on public repositories and each **verified** finding was judged by reading the cited line. After each round the mistakes were fixed, and the next round used repositories not seen before.
-
-| Round | Repositories | Verified findings | Correct |
-|---|---|---|---|
-| 1, new to the tool | 20 | 43 | 58% |
-| 2, new to the tool | 24 | 19 | 74% |
-| 3, new to the tool | 23 | 61 | 46% |
-| 4, new to the tool | 24 | 40 | 80% |
-
-The score depends heavily on the repositories: in round 3 one project caused 12 of the 33 mistakes. The goal of 90% is **not reached yet**. "Correct" means that the line really breaks the rule; a maintainer may still have good reasons for it. Problems the scan missed were not counted, and the judgements were not checked independently. Please report wrong findings with the *False or missed finding* issue form.
-
----
-
-## Example output
-
-[`sample_report.json`](sample_report.json) is the unedited result of running the agent on `https://github.com/gotcha/ipdb` with a tool-calling model: 6 model turns, 15 tool calls, 2 low-severity findings (an incomplete `.gitignore` and bare `except:` clauses). A repeatable local check on labelled repositories is `python -m eval.run --live`; in one live run on 8 of the 18 evaluation cases the agent found every labelled defect with no false positives on the four healthy repositories. That is a small synthetic sample, not a measure of accuracy on unseen repositories.
-
----
-
 ## Project structure
 
 ```
@@ -467,10 +542,16 @@ pyproject.toml              project metadata (no dependencies); requirements.txt
 | `Repository is about N MiB, above repository.max_repo_size_mb` (exit 1) | Very large repository; raise `AUDITOR_REPOSITORY_MAX_REPO_SIZE_MB` or use `AUDITOR_REPOSITORY_BACKEND=api`. (Exceeding the file-count or total-size budget switches to the API automatically; `list_files` reports `fallback_reason`.) |
 | `Unknown setting in environment: AUDITOR_…` (exit 2) | A misspelt `AUDITOR_*` variable; fix or unset it |
 | The report has fewer findings than expected | See the trace (`logs/…jsonl`): rejected findings are listed with the reason |
+| `Python 3.11 or newer is required` | Create the virtual environment with a newer Python, e.g. `python3.13 -m venv …` |
+| `devops-audit: command not found` | Run the `export PATH=…` line from the [quick start](#quick-start) in this terminal |
+| The guard blocked something harmless | Look at the named file, then repeat the command with `DEVOPS_AUDIT_GUARD=off` in front of it, and please report it |
+| The guard does nothing in one repository | Run `devops-audit guard status` inside it: a repository with its own `core.hooksPath` switches the guard off |
 
 ---
 
-## Assignment requirement map
+## Course assignment map
+
+This began as a course project (*MLOps & Production AI Engineering, Assignment 2*). The assignment covers the AI agent; ML training, datasets and experiment tracking are out of scope.
 
 | Requirement | Where |
 |---|---|
