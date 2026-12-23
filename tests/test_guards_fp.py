@@ -35,7 +35,8 @@ class StoreCase(unittest.TestCase):
 
     def candidate(self, **overrides):
         values = {
-            "rule_id": "QUA-002",
+            # The catch-all has no line check, so these tests reach the rule they are about.
+            "rule_id": "QUA-099",
             "category": "code_quality",
             "severity": "low",
             "file": "config.py",
@@ -63,7 +64,7 @@ class CatalogTests(StoreCase):
 
     def test_category_must_match_the_rule(self):
         decision = self.store.add(self.candidate(category="security"))
-        self.assertRejected(decision, "QUA-002", "code_quality")
+        self.assertRejected(decision, "QUA-099", "code_quality")
 
     def test_category_alias_matching_the_rule_is_accepted(self):
         decision = self.store.add(self.candidate(category="Code Quality"))
@@ -73,7 +74,7 @@ class CatalogTests(StoreCase):
 class SeverityTests(StoreCase):
     def test_two_steps_from_default_is_rejected(self):
         decision = self.store.add(self.candidate(severity="high"))
-        self.assertRejected(decision, "default for QUA-002 is low", "neighbouring")
+        self.assertRejected(decision, "default for QUA-099 is low", "neighbouring")
 
     def test_one_step_from_default_is_accepted(self):
         self.assertTrue(self.store.add(self.candidate(severity="medium")).accepted)
@@ -213,11 +214,11 @@ class FalsePositiveGuardTests(StoreCase):
 
 class DuplicateTests(StoreCase):
     def test_same_location_different_rule_is_a_duplicate(self):
-        self.assertTrue(self.store.add(self.candidate(rule_id="QUA-002")).accepted)
-        decision = self.store.add(self.candidate(rule_id="QUA-099"))
+        self.assertTrue(self.store.add(self.candidate(rule_id="QUA-099")).accepted)
+        decision = self.store.add(self.candidate(rule_id="QUA-001"))
         self.assertTrue(decision.duplicate)
         self.assertFalse(decision.accepted)
-        self.assertIn("QUA-002 at config.py:1", decision.reason)
+        self.assertIn("QUA-099 at config.py:1", decision.reason)
         self.assertEqual(len(self.store.findings), 1)
 
     def test_different_line_is_not_a_duplicate(self):

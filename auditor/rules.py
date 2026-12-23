@@ -148,6 +148,19 @@ def load_absence() -> dict[str, Any]:
     return table
 
 
+@functools.cache
+def load_support() -> dict[str, dict[str, str]]:
+    """The ``[support.*]`` tables: what a cited line must show, per rule."""
+    try:
+        with RULES_PATH.open("rb") as handle:
+            table = tomllib.load(handle).get("support")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"Cannot read support checks from {RULES_PATH}: {exc}") from exc
+    if not isinstance(table, dict):
+        raise ConfigError("rules.toml: missing [support.*] tables.")
+    return table
+
+
 def known_rule(rule_id: str) -> bool:
     return rule_id in load_catalog().by_id()
 

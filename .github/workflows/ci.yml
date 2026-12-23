@@ -35,3 +35,5 @@ jobs:
         run: python -m unittest discover -s tests
       - name: Offline detector evaluation
         run: python -m eval.run
+      - name: Labelled claims against the validator
+        run: python -m eval.claims

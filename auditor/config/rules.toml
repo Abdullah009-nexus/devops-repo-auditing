@@ -836,3 +836,37 @@ lint_command_pattern = '(?i)\b(?:ruff|flake8|pylint|black|isort|mypy|eslint|pret
 "go.mod" = ["go.sum"]
 "gemfile" = ["gemfile.lock"]
 "composer.json" = ["composer.lock"]
+
+# What the cited line must show before a finding about it is believed. The line is
+# matched with the one after it, so two-line constructs work.
+#   require: without a match the claim is rejected.
+#   proof:   with a match it is verified; without one it stays unverified.
+# Rules with a detector are also verified by a detector hit on the cited line.
+[support.CI-004]
+require = '(?i)\A[^\n]*(?:continue-on-error|\|\||--exit-zero|\bexit[ \t]+0\b)'
+
+[support.CI-007]
+# An expression other than a number, SHA, login or id, which outsiders cannot write text into.
+require = '\A[^\n]*\$\{\{[ \t]*github\.(?:head_ref\b|event\.(?![\w.*\[\]]*\.(?:number|sha|id|login)[ \t]*\}\}))'
+
+[support.CI-008]
+# A uses: line with no ref, or one that follows a branch. Tags and SHAs are pinned.
+require = '''\A[ \t]*(?:-[ \t]+)?uses[ \t]*:[ \t]*["']?(?!\./|docker://)(?:[^\s"'#@]+(?=["'\s#]|\Z)|[^\s"'#]+@(?:main|master|develop|dev)(?=["'\s#]|\Z))'''
+
+[support.BLD-003]
+# A FROM that is untagged or :latest (not scratch, a digest or a variable), or a download.
+require = '(?i)\A[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!scratch\b)(?![^\s]*[@$])(?:[^\s:]+(?=\s|\Z)|\S+:latest\b)|\A[^\n]*\b(?:curl|wget)\b'
+
+[support.CFG-001]
+require = '\A[^\n]*(?:/home/|/Users/|[A-Za-z]:(?:\\{1,2}|/)Users)'
+
+[support.QUA-002]
+# The catalog limits this rule to these constructs.
+require = '\A[ \t]*(?:except[ \t]*:|except\b[^\n]*:[ \t]*(?:\n[ \t]*)?pass\b)|\A[^\n#]*\b(?:breakpoint\(|pdb\.set_trace\()'
+proof = '\A'
+
+[support.SEC-004]
+proof = '(?i)\A(?![ \t]*(?:#|//))[^\n]*(?:\bverify[ \t]*=[ \t]*False\b|rejectUnauthorized[ \t]*:[ \t]*false|InsecureSkipVerify[ \t]*:[ \t]*true|\bdebug[ \t]*=[ \t]*True\b)'
+
+[support.CI-006]
+proof = '(?i)\A[ \t]*(?:-[ \t]+)?if[ \t]*:[ \t]*(?:\$\{\{[ \t]*)?false\b'
