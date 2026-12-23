@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,6 +65,22 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("deploy-日本.sh", done.stdout.decode("utf-8"))
 
+    @unittest.skipUnless(os.name == "nt", "only Windows looks for programs in the current folder")
+    def test_it_never_runs_programs_of_the_audited_folder(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            for command in (["init", "-q", "-b", "right-git"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"]):
+                subprocess.run(["git", *command], cwd=folder, check=True, timeout=60)
+            # Any program will do: it only has to be the wrong one.
+            for name in ("git.exe", "python.exe", "py.exe", "python3.exe"):
+                shutil.copy(Path(os.environ["SYSTEMROOT"], "System32", "whoami.exe"), Path(folder, name))
+            # First that the danger is real: a plain call from this folder gets the wrong git.
+            probe = "import subprocess; print(subprocess.run(['git', '--version'], capture_output=True, text=True).stdout)"
+            plain = subprocess.run([sys.executable, "-c", probe], cwd=folder, capture_output=True, text=True, timeout=60)
+            self.assertNotIn("git version", plain.stdout)
+            result = self.run_in(folder, "scan", ".", "--format", "json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["target"]["branch"], "right-git")
+
 
 @unittest.skipUnless(os.name == "nt", "cmd and PowerShell exist only on Windows")
 class WindowsLauncherTests(LauncherTests):
@@ -71,15 +88,6 @@ class WindowsLauncherTests(LauncherTests):
 
     def launcher(self):
         return [str(LAUNCHER.with_suffix(".cmd"))]
-
-    def test_it_never_runs_programs_of_the_audited_folder(self):
-        with tempfile.TemporaryDirectory() as folder:
-            # Any program will do: it only has to be the wrong one.
-            for name in ("git.exe", "python.exe", "py.exe"):
-                shutil.copy(Path(os.environ["SYSTEMROOT"], "System32", "whoami.exe"), Path(folder, name))
-            result = self.run_in(folder, "scan", ".", "--format", "json")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("violations", json.loads(result.stdout))
 
 
 if __name__ == "__main__":

@@ -6,10 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org). A rule that starts re
 
 ### Added
 - **Claude Code plugin**: one command installs the skill together with the tool, so nothing else has to be set up.
+- **Windows**: scans and the Claude Code plugin work there, and the tests run on it. The guard does not support it yet.
 - The skill can report only what a branch adds, and says how to treat accepted findings.
 
 ### Fixed
 - A test file named just `test.js` or `tests.py` was not recognised, so tests were reported as missing.
+
+### Security
+- On Windows, a program such as `git.exe` committed to an audited repository could have run during a scan. Programs are now looked for on `PATH` only.
 
 ## 0.2.0
 
