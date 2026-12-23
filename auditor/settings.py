@@ -157,6 +157,20 @@ class EvalSettings:
 
 
 @dataclass(frozen=True)
+class GuardSettings:
+    directory: str
+    block_severities: tuple[str, ...]
+    max_file_bytes: int = _bounded(1)
+    max_batch_bytes: int = _bounded(1)
+    timeout_seconds: float = _bounded(1)
+    notify: bool
+    watch_hour: int = _bounded(0, 23)
+    watch_minute: int = _bounded(0, 59)
+    watch_lookback_days: int = _bounded(1)
+    watch_workers: int = _bounded(1, 16)
+
+
+@dataclass(frozen=True)
 class LlmSettings:
     default_base_url: str = _https_url()
     user_agent: str
@@ -179,6 +193,7 @@ class Settings:
     context: ContextSettings
     trace: TraceSettings
     eval: EvalSettings
+    guard: GuardSettings
     llm: LlmSettings
 
 

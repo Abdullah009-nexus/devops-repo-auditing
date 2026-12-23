@@ -18,4 +18,4 @@ py-modules = ["agent", "tools"]
 packages = ["auditor"]
 
 [tool.setuptools.package-data]
-auditor = ["config/*.toml", "prompts/*.txt"]
+auditor = ["config/*.toml", "prompts/*.txt", "hooks/*.sh"]

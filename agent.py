@@ -46,7 +46,7 @@ def run_agent(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Audit a public GitHub repository for evidence-based DevOps issues.",
-        epilog="Local use without a model: devops-audit {scan,verify,rules} --help",
+        epilog="Local use without a model: devops-audit {scan,verify,rules,guard} --help",
     )
     parser.add_argument("--repo", required=True, help="Public GitHub repository URL")
     parser.add_argument("--output", required=True, help="Path for the JSON report")

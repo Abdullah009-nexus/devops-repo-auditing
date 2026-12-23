@@ -1,6 +1,6 @@
-"""``devops-audit scan | verify | rules``: the local commands, with no model and no API key.
+"""``devops-audit scan | verify | rules | guard``: the local commands, with no model and no API key.
 
-Exit codes: 0 completed, 1 the scan failed, 2 bad input.
+Exit codes: 0 completed, 1 the command failed, 2 bad input, 3 the guard found malicious code.
 """
 
 from __future__ import annotations
@@ -11,14 +11,15 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from auditor import guard, guard_install, watch
 from auditor.redaction import redact_secrets
 from auditor.render import to_markdown, to_sarif
 from auditor.rules import load_catalog
 from auditor.scan import open_repository, scan, verify
-from auditor.settings import ConfigError, load_settings
+from auditor.settings import ConfigError, Settings, load_settings
 from tools import RepositoryError
 
-COMMANDS = ("scan", "verify", "rules")
+COMMANDS = ("scan", "verify", "rules", "guard")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,7 +38,39 @@ def build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("candidates", help="JSON file with a list of findings, or - for stdin")
     verify_parser.add_argument("--path", type=Path, default=Path("."), help="repository to check against")
     commands.add_parser("rules", help="list the rule catalog")
+    _add_guard(commands.add_parser("guard", help="check code automatically on clone, pull, push and merge"))
     return parser
+
+
+def _add_guard(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="action", required=True)
+    install = actions.add_parser("install", help="turn on the git guard and the daily watch")
+    install.add_argument("--no-watch", action="store_true", help="install the git guard only")
+    actions.add_parser("uninstall", help="turn both off")
+    actions.add_parser("status", help="what is on, and the last watch report")
+    watcher = actions.add_parser("watch", help="check all your GitHub repositories now")
+    watcher.add_argument("--repo", action="append", help="only this repository; may be repeated")
+    checker = actions.add_parser("check", help="check what one commit adds to another")
+    checker.add_argument("--path", type=Path, default=Path("."))
+    checker.add_argument("--base", help="commit to compare with; without it, everything counts as new")
+    checker.add_argument("--head", default="HEAD")
+    hook = actions.add_parser("hook", help="called by the installed git hooks")
+    hook.add_argument("name")
+    hook.add_argument("arguments", nargs=argparse.REMAINDER)
+
+
+def _guard(args: argparse.Namespace, settings: Settings) -> int:
+    if args.action == "install":
+        return guard_install.install(settings, schedule=not args.no_watch)
+    if args.action == "uninstall":
+        return guard_install.uninstall(settings)
+    if args.action == "status":
+        return guard_install.status(settings)
+    if args.action == "watch":
+        return watch.watch(settings, args.repo)
+    if args.action == "check":
+        return guard.check(args.path, args.base, args.head, settings)
+    return guard.run_hook(args.name, args.arguments, sys.stdin, settings)
 
 
 def _candidates(source: str) -> list:
@@ -62,6 +95,12 @@ def main(argv: Sequence[str]) -> int:
     except (ConfigError, OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
+    if args.command == "guard":
+        try:
+            return _guard(args, settings)
+        except (RepositoryError, OSError) as exc:
+            print(f"Error: {redact_secrets(str(exc))}", file=sys.stderr)
+            return 1
     try:
         with open_repository(args.path, settings, args.branch) as repository:
             if candidates is None:
