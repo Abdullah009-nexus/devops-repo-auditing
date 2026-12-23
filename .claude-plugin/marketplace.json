@@ -1,0 +1,12 @@
+{
+  "name": "devops-repo-auditing",
+  "owner": { "name": "Abdullah009-nexus" },
+  "description": "Repository audits whose findings are checked against the code.",
+  "plugins": [
+    {
+      "name": "devops-audit",
+      "source": "./",
+      "description": "Audits a repository for DevOps, CI, security and hidden-malware problems, and checks every finding against the files."
+    }
+  ]
+}
