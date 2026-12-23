@@ -35,6 +35,8 @@ description: Audit the current repository for DevOps, CI/CD, security and inject
    JSON
    ```
 
+   If your shell tool refuses the here-document, save the JSON to a file **outside the repository** and run `devops-audit verify /path/to/findings.json --format json`.
+
    `quote` is the exact text of the cited line. Omit `file` and `line` only for something missing from the whole repository. Use the same `--branch` as in step 1.
 
 5. A rejected finding is wrong or badly cited. Fix the citation only if you can see the problem in the file; otherwise drop it. Never present a rejected finding.
