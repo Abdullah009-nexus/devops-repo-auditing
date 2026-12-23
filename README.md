@@ -142,21 +142,36 @@ jobs:
 
 As a skill, your assistant does the reasoning and this tool checks its claims, so a wrong "you have no tests" is rejected with the name of the test file. It uses the assistant you already have; no separate API key is needed.
 
-Install the tool as in the [quick start](#quick-start), then copy the skill to where your assistant looks for skills:
+**Claude Code** (2.1.275 or later): one command installs the skill and the tool. You need Python 3.11+ and `git`.
+
+```text
+/plugin install devops-audit --marketplace Abdullah009-nexus/devops-repo-auditing
+```
+
+On an older version, use two:
+
+```text
+/plugin marketplace add Abdullah009-nexus/devops-repo-auditing
+/plugin install devops-audit@devops-repo-auditing
+```
+
+Then open your project and ask it to "audit this repo". The plugin does not turn on the [guard](#automatic-guard), which is a separate choice. To remove it: `/plugin uninstall devops-audit@devops-repo-auditing`.
+
+**Other assistants:** install the tool as in the [quick start](#quick-start), then copy the skill to where your assistant looks for skills. For example, for Cursor:
 
 ```bash
 git clone --depth 1 --branch v0.2.0 https://github.com/Abdullah009-nexus/devops-repo-auditing.git ~/devops-audit-src
-mkdir -p ~/.claude/skills
-cp -R ~/devops-audit-src/skills/devops-audit ~/.claude/skills/
+mkdir -p ~/.cursor/skills
+cp -R ~/devops-audit-src/skills/devops-audit ~/.cursor/skills/
 ```
 
 | Assistant | Folder (in a project, or under your home directory) |
 |---|---|
-| Claude Code | `.claude/skills/` |
+| Claude Code, without the plugin | `.claude/skills/` |
 | Cursor | `.cursor/skills/` |
 | Codex | `.agents/skills/` |
 
-Open your project in the assistant and ask it to "audit this repo". Your assistant sees the files it reads, under its own data policy.
+Your assistant sees the files it reads, under its own data policy.
 
 The skill has been tried in Claude Code only; the Cursor and Codex folders come from their documentation.
 
@@ -521,6 +536,7 @@ auditor/                    agent package (loop, LLM client, findings, rules, ch
 auditor/config/             defaults.toml, rules.toml
 auditor/guard*.py, watch.py  automatic guard, its installer and the daily watch; auditor/hooks/
 action.yml, review/, ci/    GitHub Actions: the guard, and comments on pull requests
+.claude-plugin/, bin/       Claude Code plugin: its description and the launcher the skill runs
 CHANGELOG.md                what changed in each version
 auditor/prompts/            system, finalize, start and nudge prompts
 eval/                       evaluation harness and labelled cases (A/B/C)
